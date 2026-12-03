@@ -16,4 +16,8 @@
 | A09 | MERGED | a09_qa | c10ecb6 | dbc24b0 | Независимое ревью, 7 smoke в Chromium, frozen test v1: 28 записей |
 | A10 | MERGED | a10_pipeline | 3a128d2 | 842e831 | Независимое ревью, 18 тестов, typecheck |
 | A11 | MERGED | a11_gate | 17451d0 | 88dd138 | Два независимых ревью и регрессии, 87 тестов расширения, live DEGRADED |
-| A12 | REVIEW | a12_hardening | efc8f27 | 5278e93 | 302 теста и 62 E2E. Ревью проверок DOM, хранилища и сети |
+| A12 | MERGED | a12_hardening | efc8f27 | 1fa1e8f | Независимое ревью, 302 теста и 63 E2E, корпус и отчёты |
+
+Проверка корпуса и Chromium E2E входят в workflow CI. Удалённое исполнение имеет статус UNVERIFIED.
+
+Пилот заблокирован. Живые пути Chrome и Edge, ранняя передача черновика и отзыв разрешений при перезапуске MV3 worker имеют статус UNVERIFIED. Production-адаптеры показывают DEGRADED. См. [браузерную матрицу](../../tests/e2e/reports/A12.md) и [оценку корпуса](../../tests/evaluation/reports/A12.md).
