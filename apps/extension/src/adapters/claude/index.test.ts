@@ -44,6 +44,10 @@ function enter(init?: KeyboardEventInit): KeyboardEvent {
   return new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'Enter', ...init });
 }
 
+function nextTask(): Promise<void> {
+  return new Promise((resolve) => { window.setTimeout(resolve, 0); });
+}
+
 describe('Claude adapter', () => {
   it('keeps production degraded even in the fixture DOM', () => {
     const { button, received } = fixture();
@@ -61,7 +65,7 @@ describe('Claude adapter', () => {
     expect(received).toHaveBeenCalledOnce();
   });
 
-  it.each(['click', 'enter', 'submit'])('cancels the %s attempt before invoking the gate', (type) => {
+  it.each(['click', 'enter', 'submit'])('cancels the %s attempt before invoking the gate', async (type) => {
     const { button, composer, form, received } = fixture();
     const adapter = createFixtureAdapter(document);
     const event = type === 'click'
@@ -77,6 +81,10 @@ describe('Claude adapter', () => {
     bind(adapter, onAttempt);
 
     expect(target.dispatchEvent(event)).toBe(false);
+    if (type === 'submit') {
+      expect(onAttempt).not.toHaveBeenCalled();
+      await nextTask();
+    }
     expect(onAttempt).toHaveBeenCalledOnce();
     expect(bubble).not.toHaveBeenCalled();
     expect(received).not.toHaveBeenCalled();
@@ -106,6 +114,41 @@ describe('Claude adapter', () => {
     expect(received).not.toHaveBeenCalled();
   });
 
+  it('replays a native submit only after the intercepted dispatch has returned', async () => {
+    const { button, form, received } = fixture();
+    const adapter = createFixtureAdapter(document);
+    const onAttempt = vi.fn(() => adapter.commit(snapshot(adapter)));
+    bind(adapter, onAttempt);
+
+    form.requestSubmit();
+    form.requestSubmit(button);
+    expect(onAttempt).not.toHaveBeenCalled();
+    expect(received).not.toHaveBeenCalled();
+    await nextTask();
+
+    expect(onAttempt).toHaveBeenCalledOnce();
+    expect(onAttempt).toHaveReturnedWith({ ok: true, value: 'DISPATCHED' });
+    expect(received).toHaveBeenCalledOnce();
+    expect(received.mock.calls[0]?.[0].submitter).toBe(button);
+  });
+
+  it.each(['edit', 'route change', 'rebind'])('drops a queued native submit after %s', async (change) => {
+    const { composer, form, received } = fixture();
+    const adapter = createFixtureAdapter(document);
+    const first = bind(adapter);
+    const rebound = vi.fn();
+    form.requestSubmit();
+
+    if (change === 'edit') composer.textContent = 'changed draft';
+    if (change === 'route change') window.history.pushState(null, '', '/new-route');
+    if (change === 'rebind') unbind = adapter.bind(rebound, vi.fn());
+    await nextTask();
+
+    expect(first.onAttempt).not.toHaveBeenCalled();
+    expect(rebound).not.toHaveBeenCalled();
+    expect(received).not.toHaveBeenCalled();
+  });
+
   it('coalesces duplicate attempts and only admits one native replay', async () => {
     const { button, composer, form, received } = fixture();
     const adapter = createFixtureAdapter(document);
@@ -124,13 +167,29 @@ describe('Claude adapter', () => {
     const expected = snapshot(adapter);
     expect(adapter.commit(expected)).toEqual({ ok: true, value: 'DISPATCHED' });
     expect(adapter.commit(expected)).toEqual({ ok: false, code: 'STALE' });
+    expect(adapter.commit(snapshot(adapter))).toEqual({ ok: false, code: 'STALE' });
     expect(received).toHaveBeenCalledOnce();
     expect(received.mock.calls[0]?.[0].submitter).toBe(button);
 
-    await Promise.resolve();
+    await nextTask();
     button.click();
-    expect(onAttempt).toHaveBeenCalledTimes(2);
+    expect(composer.dispatchEvent(enter())).toBe(false);
+    form.requestSubmit();
+    await nextTask();
+    expect(onAttempt).toHaveBeenCalledOnce();
     expect(received).toHaveBeenCalledOnce();
+
+    composer.textContent = 'fresh draft';
+    expect(composer.dispatchEvent(enter())).toBe(false);
+    expect(onAttempt).toHaveBeenCalledTimes(2);
+    expect(adapter.commit(snapshot(adapter))).toEqual({ ok: true, value: 'DISPATCHED' });
+
+    await nextTask();
+    window.history.pushState(null, '', '/new-route');
+    button.click();
+    expect(onAttempt).toHaveBeenCalledTimes(3);
+    expect(adapter.commit(snapshot(adapter))).toEqual({ ok: true, value: 'DISPATCHED' });
+    expect(received).toHaveBeenCalledTimes(3);
   });
 
   it('fails a replay without a native submit event and consumes the snapshot', () => {
@@ -144,6 +203,7 @@ describe('Claude adapter', () => {
 
     expect(adapter.commit(expected)).toEqual({ ok: false, code: 'COMMIT_FAILED' });
     expect(adapter.commit(expected)).toEqual({ ok: false, code: 'STALE' });
+    expect(adapter.commit(snapshot(adapter))).toEqual({ ok: false, code: 'STALE' });
     expect(requestSubmit).toHaveBeenCalledOnce();
     expect(onAttempt).not.toHaveBeenCalled();
     expect(received).not.toHaveBeenCalled();
