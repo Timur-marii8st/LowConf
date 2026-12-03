@@ -43,6 +43,10 @@ function edit(text: string): void {
   composer.dispatchEvent(new Event('input', { bubbles: true }));
 }
 
+function nextTask(): Promise<void> {
+  return new Promise((resolve) => window.setTimeout(resolve));
+}
+
 beforeEach(() => {
   history.replaceState(null, '', '/');
   form = document.createElement('form');
@@ -85,7 +89,7 @@ describe('ChatGPT synthetic adapter', () => {
     unbind();
   });
 
-  it('prevents known click, Enter and submit synchronously before provider handlers', () => {
+  it('prevents known click, Enter and submit synchronously before provider handlers', async () => {
     const submit = new SubmitEvent('submit', { bubbles: true, cancelable: true, submitter: send });
     const mouse = new MouseEvent('click', { bubbles: true, cancelable: true });
     const keyboard = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'Enter' });
@@ -100,7 +104,10 @@ describe('ChatGPT synthetic adapter', () => {
     for (const [target, event] of [[send.firstElementChild ?? send, mouse], [composer, keyboard], [form, submit]] as const) {
       activeEvent = event;
       target.dispatchEvent(event);
+      expect(event.defaultPrevented).toBe(true);
     }
+    expect(observed.mock.calls).toEqual([[true], [true]]);
+    await nextTask();
     expect(observed.mock.calls).toEqual([[true], [true], [true]]);
     expect(downstream).not.toHaveBeenCalled();
     expect(submitted).toEqual([]);
@@ -151,6 +158,61 @@ describe('ChatGPT synthetic adapter', () => {
     send.click();
     expect(replays).toHaveBeenCalledExactlyOnceWith({ ok: true, value: 'DISPATCHED' });
     expect(submitted).toEqual([initial]);
+  });
+
+  it('replays once after duplicate native submissions have returned', async () => {
+    const replays = vi.fn();
+    bind(() => replays(adapter.commit(snapshot())));
+    form.requestSubmit();
+    form.requestSubmit(send);
+    expect(replays).not.toHaveBeenCalled();
+    expect(submitted).toEqual([]);
+    await nextTask();
+    expect(replays).toHaveBeenCalledExactlyOnceWith({ ok: true, value: 'DISPATCHED' });
+    expect(submitted).toEqual([initial]);
+  });
+
+  it('drops a deferred submit if the draft changes without an input event', async () => {
+    bind();
+    form.requestSubmit(send);
+    composer.value = 'Изменено до вызова проверки';
+    await nextTask();
+    expect(attempts).not.toHaveBeenCalled();
+    expect(submitted).toEqual([]);
+    form.requestSubmit(send);
+    await nextTask();
+    expect(attempts).toHaveBeenCalledTimes(1);
+  });
+
+  it('drops a deferred submit if the adapter is rebound before notification', async () => {
+    const previousAttempt = vi.fn();
+    bind(previousAttempt);
+    form.requestSubmit(send);
+    bind();
+    await nextTask();
+    expect(previousAttempt).not.toHaveBeenCalled();
+    expect(attempts).not.toHaveBeenCalled();
+    expect(submitted).toEqual([]);
+  });
+
+  it('preserves a captured Enter when blur emits change with the already observed value', () => {
+    bind(() => composer.dispatchEvent(new Event('change', { bubbles: true })));
+    edit('Ввод перед Enter');
+    const pending = snapshot();
+    enter();
+    expect(snapshot()).toEqual(pending);
+    expect(invalidations).toHaveBeenCalledTimes(1);
+    expect(adapter.commit(pending)).toEqual({ ok: true, value: 'DISPATCHED' });
+  });
+
+  it('invalidates a changed value first observed through change', () => {
+    bind();
+    click();
+    const pending = snapshot();
+    composer.value = 'Изменено без input';
+    composer.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(invalidations).toHaveBeenCalledTimes(1);
+    expect(adapter.commit(pending)).toEqual({ ok: false, code: 'STALE' });
   });
 
   it('lets only one submit reach the provider during a replay', () => {
