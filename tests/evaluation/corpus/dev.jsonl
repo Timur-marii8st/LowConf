@@ -1,0 +1,26 @@
+{"id":"dev-render-credential","text":"Стенд рендера использует token=sk-test-SYNTHETICrenderLane003only.","labels":[{"kind":"API_TOKEN","start":31,"end":65}],"split":"dev","source":"synthetic"}
+{"id":"dev-stub-token-syntax","text":"Bearer ghp_SYNTHETICDevOnly0000000000000000000 используется заглушкой каталога.","labels":[{"kind":"API_TOKEN","start":7,"end":46}],"split":"dev","source":"synthetic"}
+{"id":"dev-pem-attachment","text":"Имитация вложения:\n-----BEGIN PRIVATE KEY-----\nU1lOVEhFVElDX0RFVl9LRVlfT05MWQ==\n-----END PRIVATE KEY-----\nКонец вложения.","labels":[{"kind":"PRIVATE_KEY","start":19,"end":105}],"split":"dev","source":"synthetic"}
+{"id":"dev-pem-email","text":"Перешлите макет @stage почте fake-postbox@example.invalid:\n-----BEGIN RSA PRIVATE KEY-----\nU0lNVUxBVEVEX1JTQV9ERVZfREFUQQ==\n-----END RSA PRIVATE KEY-----","labels":[{"kind":"EMAIL","start":29,"end":57},{"kind":"PRIVATE_KEY","start":59,"end":153}],"split":"dev","source":"synthetic"}
+{"id":"dev-quoted-wheel-password","text":"Для игрушечной панели password=\"M0ck-Wheel-Cyan!\" перед первой прокруткой.","labels":[{"kind":"PASSWORD","start":32,"end":48}],"split":"dev","source":"synthetic"}
+{"id":"dev-ru-login-password","text":"У манекена пароль: Бумага-7-Часы! Удалить после репетиции.","labels":[{"kind":"PASSWORD","start":19,"end":33}],"split":"dev","source":"synthetic"}
+{"id":"dev-layout-contact","text":"🎨 Согласование обложки через neon.layout+proof@example.test.","labels":[{"kind":"EMAIL","start":30,"end":60}],"split":"dev","source":"synthetic"}
+{"id":"dev-voicemail-script","text":"Leave the pretend callback at +1 (202) 555-0146 in the voicemail script.","labels":[{"kind":"PHONE","start":30,"end":47}],"split":"dev","source":"synthetic"}
+{"id":"dev-training-dispatch","text":"☎ Учебный диспетчер: +7 (000) 314-26-50, внутренний номер пустой.","labels":[{"kind":"PHONE","start":21,"end":39}],"split":"dev","source":"synthetic"}
+{"id":"dev-mock-supplier-tax","text":"Карточка макетного снабженца, ИНН: 0031426504. Суммы проставит редактор.","labels":[{"kind":"INN","start":35,"end":45}],"split":"dev","source":"synthetic"}
+{"id":"dev-shipping-passport","text":"Только учебная декларация: паспорт 00 19 307461, вымышленная запись.","labels":[{"kind":"PASSPORT_RU","start":35,"end":47}],"split":"dev","source":"synthetic"}
+{"id":"dev-staging-hosts","text":"Заполните балансировщик: kiln-west.corp и запасной foil-gate.lan.","labels":[{"kind":"INTERNAL_HOST","start":25,"end":39},{"kind":"INTERNAL_HOST","start":51,"end":64}],"split":"dev","source":"synthetic"}
+{"id":"dev-routing-check","text":"Макет маршрута http://feeder.qa.internal:8080/fake ожидает пустую очередь.","labels":[{"kind":"INTERNAL_HOST","start":22,"end":40}],"split":"dev","source":"synthetic"}
+{"id":"dev-sample-customer-record","text":"🛠 Тестовый владелец: ИНН 001214752634, e-mail clay.owner@example.net, паспорт 00 24 621938.","labels":[{"kind":"INN","start":26,"end":38},{"kind":"EMAIL","start":47,"end":69},{"kind":"PASSPORT_RU","start":79,"end":91}],"split":"dev","source":"synthetic"}
+{"id":"dev-one-line-ui","text":"Продумайте tooltip для поля «password» на экране настройки счётчика.","labels":[],"split":"dev","source":"synthetic"}
+{"id":"dev-fake-digest","text":"В лабораторной тетради указан digest 9e0ac5000bcf6411cdea005a57fb71d5 для пустой кассеты.","labels":[],"split":"dev","source":"synthetic"}
+{"id":"dev-batch-number","text":"На обмотке катушки выбит номер партии 5729384016 и латинская буква H.","labels":[],"split":"dev","source":"synthetic"}
+{"id":"dev-issue-ranges","text":"Номер контрольной точки 12 05 334577 и шаг округления 8-4-10.","labels":[],"split":"dev","source":"synthetic"}
+{"id":"dev-read-only-key","text":"Сравнить форматы BEGIN PUBLIC KEY и SSH SIGNATURE в образце документа.","labels":[],"split":"dev","source":"synthetic"}
+{"id":"dev-artifact-check","text":"Метка archiver ghp_42_ход лежит в столбце сборки; проверить разрядность.","labels":[],"split":"dev","source":"synthetic"}
+{"id":"dev-short-code","text":"Каталог позиций допускает код A-9021-R, количество 12 и индекс 54321.","labels":[],"split":"dev","source":"synthetic"}
+{"id":"dev-public-styleguide","text":"Read the dummy UI guide at https://example.com/style?panel=layout#forms.","labels":[],"split":"dev","source":"synthetic"}
+{"id":"dev-annotation-placeholder","text":"В штуке spec указано, что шаблон выглядит как name [at] example [dot] invalid.","labels":[],"split":"dev","source":"synthetic"}
+{"id":"dev-unicode-text","text":"𐐷 👩🏽‍💻 → Софья сверяет три намеренно пустых поля макета.\nФинал: ёлка.","labels":[],"split":"dev","source":"synthetic"}
+{"id":"dev-html-fragment","text":"Markup practice: <meta name=\"token\" content=\"\"> followed by an empty button.","labels":[],"split":"dev","source":"synthetic"}
+{"id":"dev-number-formatting","text":"Коэффициент 1 234 567,90 показан рядом с версией 12.21.123456.","labels":[],"split":"dev","source":"synthetic"}

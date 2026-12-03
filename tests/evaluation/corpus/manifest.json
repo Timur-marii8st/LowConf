@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "splits": {
+    "dev": {
+      "records": 26,
+      "sha256": "db57cc2bc86fa1c02e6125a8df8acb0ffd721e9482ef6d058333022af12687ca"
+    },
+    "test": {
+      "records": 28,
+      "sha256": "c55f8216b1eece29c33bec4c1be7d414be1d955adef41c403f36433353144b3a"
+    }
+  }
+}
