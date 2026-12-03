@@ -146,6 +146,7 @@ export function createChatGptAdapterForDocument(document: Document): Adapter {
     const listenerOptions = { capture: true, signal: listeners.signal };
     const observer = new browser.MutationObserver((records) => synchronize(false, records));
     const active = { observer, onInvalidate, dispose, failedCapture: false };
+    let pendingSubmit: { revision: number; timer: number } | undefined;
     session = active;
     const controls = findControls(document);
     observed = { controls, text: controls?.composer.value, url: document.URL };
@@ -155,6 +156,8 @@ export function createChatGptAdapterForDocument(document: Document): Adapter {
       if (session !== active) return;
       listeners.abort();
       observer.disconnect();
+      if (pendingSubmit) browser.clearTimeout(pendingSubmit.timer);
+      pendingSubmit = undefined;
       session = undefined;
       composing = undefined;
       attemptRevision = undefined;
@@ -168,11 +171,33 @@ export function createChatGptAdapterForDocument(document: Document): Adapter {
       if (!form) return;
       stop(event);
       if (!event.cancelable) active.failedCapture = true;
-      const { controls: current } = synchronize();
-      if (session !== active || !current || current.form !== form) return;
+      const { controls: current, text } = synchronize();
+      if (session !== active || !current || current.form !== form || text === undefined) return;
       if (composing || applyingReplacement || notifyingAttempt || usedRevision === revision) return;
       if (event instanceof browser.KeyboardEvent && event.repeat) return;
       if (event instanceof browser.SubmitEvent && event.submitter && event.submitter !== current.send) return;
+      if (pendingSubmit) {
+        if (pendingSubmit.revision === revision) return;
+        browser.clearTimeout(pendingSubmit.timer);
+        pendingSubmit = undefined;
+      }
+      if (event.type !== 'submit') {
+        notifyAttempt();
+        return;
+      }
+
+      // The form cannot submit again while the browser is still firing this submit event.
+      const expected = { text, revision };
+      const timer = browser.setTimeout(() => {
+        pendingSubmit = undefined;
+        if (session !== active || !verify(expected).ok || session !== active) return;
+        if (composing || applyingReplacement || notifyingAttempt || usedRevision === revision) return;
+        notifyAttempt();
+      });
+      pendingSubmit = { revision, timer };
+    }
+
+    function notifyAttempt(): void {
       attemptRevision = revision;
       notifyingAttempt = true;
       try {
@@ -186,7 +211,8 @@ export function createChatGptAdapterForDocument(document: Document): Adapter {
       if (!(event.target instanceof browser.Element) || !event.target.matches(composerSelector)) return;
       if (event.type === 'compositionstart' && event.target === findControls(document)?.composer) composing = event.target;
       if (event.type === 'compositionend' && event.target === composing) composing = undefined;
-      synchronize(true);
+      // Blurring a dirty textarea can fire change after input has already recorded its value.
+      synchronize(event.type !== 'change');
     }
 
     for (const type of attemptEvents) browser.addEventListener(type, capture, listenerOptions);

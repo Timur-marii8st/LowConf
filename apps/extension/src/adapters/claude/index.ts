@@ -173,6 +173,7 @@ export function createFixtureAdapter(document: Document): Adapter {
   let unrecoverable = false;
   let replacing = false;
   let replay: Replay | undefined;
+  let consumedRevision: number | undefined;
 
   function synchronize(records: readonly MutationRecord[] = [], force = false): State {
     const pending = observer?.takeRecords() ?? [];
@@ -225,6 +226,13 @@ export function createFixtureAdapter(document: Document): Adapter {
     const controller = new view.AbortController();
     const options = { capture: true, signal: controller.signal };
     let notifiedThisTurn = false;
+    let pendingSubmit: { timer: number; revision: number } | undefined;
+
+    function notifyAttempt(): void {
+      notifiedThisTurn = true;
+      queueMicrotask(() => { notifiedThisTurn = false; });
+      onAttempt();
+    }
 
     function onSend(event: Event): void {
       const target = markedControl(event);
@@ -248,14 +256,27 @@ export function createFixtureAdapter(document: Document): Adapter {
       }
 
       const current = synchronize();
-      if (controller.signal.aborted || !current.ready || !current.controls || replay || replacing || notifiedThisTurn) return;
+      if (controller.signal.aborted || !current.ready || !current.controls || current.text === undefined
+          || replay || replacing || notifiedThisTurn || consumedRevision === revision || pendingSubmit?.revision === revision) return;
       if (target !== current.controls.composer && target !== current.controls.send && target !== current.controls.form) return;
       if (event instanceof view.KeyboardEvent && event.repeat) return;
       if (event instanceof view.SubmitEvent && event.submitter && event.submitter !== current.controls.send) return;
 
-      notifiedThisTurn = true;
-      queueMicrotask(() => { notifiedThisTurn = false; });
-      onAttempt();
+      if (event.type !== 'submit') {
+        notifyAttempt();
+        return;
+      }
+
+      // The form ignores nested requestSubmit calls while dispatching its original submit.
+      const expected = { text: current.text, revision };
+      view.clearTimeout(pendingSubmit?.timer);
+      const timer = view.setTimeout(() => {
+        pendingSubmit = undefined;
+        if (controller.signal.aborted) return;
+        const checked = check(expected);
+        if (checked.ok && !controller.signal.aborted) notifyAttempt();
+      }, 0);
+      pendingSubmit = { timer, revision };
     }
 
     function onEdit(event: Event): void {
@@ -284,6 +305,8 @@ export function createFixtureAdapter(document: Document): Adapter {
     function unbind(): void {
       if (cleanup !== unbind) return;
       controller.abort();
+      view.clearTimeout(pendingSubmit?.timer);
+      pendingSubmit = undefined;
       observer?.disconnect();
       observer = undefined;
       cleanup = undefined;
@@ -339,8 +362,11 @@ export function createFixtureAdapter(document: Document): Adapter {
       if (replay || replacing) return commitFailed;
       const checked = check(expected);
       if (!checked.ok) return checked;
+      if (consumedRevision === revision) return stale;
 
       revision += 1;
+      // The commit's own revision bump keeps the current draft consumed.
+      consumedRevision = revision;
       const authorization: Replay = { controls: checked.value.controls, revision, admitted: false };
       replay = authorization;
       try {
