@@ -10,7 +10,7 @@
   "scripts": {
     "lint": "eslint .",
     "typecheck": "pnpm -r typecheck",
-    "test": "vitest run --passWithNoTests",
+    "test": "pnpm --filter @lovconf/extension prepare:types && vitest run --passWithNoTests",
     "build": "pnpm -r build"
   },
   "devDependencies": {

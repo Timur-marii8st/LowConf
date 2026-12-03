@@ -5,8 +5,9 @@
   "type": "module",
   "scripts": {
     "build": "wxt build -b chrome --mv3",
-    "typecheck": "wxt prepare && tsc --noEmit",
-    "test": "vitest run --passWithNoTests"
+    "prepare:types": "wxt prepare",
+    "typecheck": "pnpm prepare:types && tsc --noEmit",
+    "test": "pnpm prepare:types && vitest run --passWithNoTests"
   },
   "dependencies": {
     "@lovconf/contracts": "workspace:*",
