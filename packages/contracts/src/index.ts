@@ -73,16 +73,18 @@ const policySchema = z.strictObject({
 });
 const policyFields = Object.keys(policySchema.shape);
 
+function isOwnEnumerableDataField(input: object, key: PropertyKey): boolean {
+  const descriptor = Object.getOwnPropertyDescriptor(input, key);
+  return descriptor?.enumerable === true && Object.hasOwn(descriptor, 'value');
+}
+
 // Zod validates field values and enumerable string keys. Check own fields too
 // so inherited values, symbols, and accessors cannot pass as simple data.
 function hasOwnDataFields(input: unknown, fields: readonly string[]): input is Record<string, unknown> {
   if (typeof input !== 'object' || input === null || Reflect.ownKeys(input).length !== fields.length) {
     return false;
   }
-  return fields.every((field) => {
-    const descriptor = Object.getOwnPropertyDescriptor(input, field);
-    return descriptor?.enumerable === true && Object.hasOwn(descriptor, 'value');
-  });
+  return fields.every((field) => isOwnEnumerableDataField(input, field));
 }
 
 export function parsePolicy(input: unknown): Result<Policy> {
@@ -124,10 +126,13 @@ const auditEventFields = Object.keys(auditEventSchema.shape);
 
 function hasOnlyArrayElements(input: unknown): boolean {
   if (!Array.isArray(input)) return false;
-  const keys = Reflect.ownKeys(input);
-  return keys.length === input.length + 1 && keys.every((key, index) => (
-    key === (index === input.length ? 'length' : String(index))
-  ));
+  const length = input.length;
+  // The array has one own key for length and one own data field per index.
+  if (Reflect.ownKeys(input).length !== length + 1) return false;
+  for (let index = 0; index < length; index++) {
+    if (!isOwnEnumerableDataField(input, index)) return false;
+  }
+  return true;
 }
 
 export function parseAuditEvent(input: unknown): AuditEvent | undefined {

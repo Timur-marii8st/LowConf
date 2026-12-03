@@ -115,6 +115,25 @@ describe('parseAuditEvent', () => {
     expect(parseAuditEvent({ ...auditEvent, categories: sparseCategories })).toBeUndefined();
   });
 
+  it('rejects category getters without calling them', () => {
+    let getterCalls = 0;
+    const categories = Object.defineProperty(['EMAIL'], 0, {
+      enumerable: true,
+      get() {
+        getterCalls++;
+        return 'EMAIL';
+      },
+    });
+    const result = parseAuditEvent({ ...auditEvent, categories });
+    expect(getterCalls).toBe(0);
+    expect(result).toBeUndefined();
+  });
+
+  it('rejects non-enumerable category indices', () => {
+    const categories = Object.defineProperty(['EMAIL'], 0, { enumerable: false });
+    expect(parseAuditEvent({ ...auditEvent, categories })).toBeUndefined();
+  });
+
   it.each([
     null,
     { provider: auditEvent.provider, outcome: auditEvent.outcome },
