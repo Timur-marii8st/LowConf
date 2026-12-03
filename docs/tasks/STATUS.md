@@ -10,10 +10,10 @@
 | A03 | MERGED | a03_policy | c10ecb6 | 90e6694 | Независимое ревью, 32 теста, typecheck |
 | A04 | MERGED | a04_sanitizer | c10ecb6 | 56b9305 | Независимое ревью, 21 тест, typecheck |
 | A05 | MERGED | a05_native_submit | af92195 | 4c428ab | Регрессии native submit и dirty Enter, 24 теста, live UNVERIFIED |
-| A06 | CHANGES_REQUESTED | a06_native_submit | af92195 | 57a8893 | A12 Chromium: нативный requestSubmit потерян, повтор неизменённого draft |
+| A06 | MERGED | a06_native_submit | af92195 | 525f2af | Регрессии native submit и дублей, 28 тестов, live UNVERIFIED |
 | A07 | MERGED | a07_ui, a07_consent_fix | c10ecb6 | 297513d | Независимое ревью и регрессия, 7 тестов, typecheck |
 | A08 | MERGED | a08_audit | c10ecb6 | a0b4794 | Независимое ревью, 7 тестов, typecheck |
 | A09 | MERGED | a09_qa | c10ecb6 | dbc24b0 | Независимое ревью, 7 smoke в Chromium, frozen test v1: 28 записей |
 | A10 | MERGED | a10_pipeline | 3a128d2 | 842e831 | Независимое ревью, 18 тестов, typecheck |
 | A11 | MERGED | a11_gate | 17451d0 | 88dd138 | Два независимых ревью и регрессии, 87 тестов расширения, live DEGRADED |
-| A12 | CLAIMED | a12_hardening | 0a849de | — | `agent/A12-hardening`, `/home/timur/lovconf-A12` |
+| A12 | CLAIMED | a12_hardening | efc8f27 | — | Независимый повторный Chromium-прогон после правок A05/A06 |
