@@ -7,13 +7,15 @@ type Rule = Pick<Finding, 'kind' | 'severity' | 'ruleId'> & {
 };
 
 const assignmentCaptures = [1, 2, 3];
-const assignmentValue = String.raw`(?:"([^"\\\r\n]{1,256})"|'([^'\\\r\n]{1,256})'|([^\s"'\\,;<>()[\]{}\x60]{1,256}))(?=$|[\s,;>)\]}\x60])`;
+const assignmentEnd = String.raw`(?:$|[\s,;>)\]}\x60])`;
+const quotedAssignment = String.raw`(?:"([^"\\\r\n]{1,256})"|'([^'\\\r\n]{1,256})')(?!\s*\+)(?=\.?${assignmentEnd})`;
+const unquotedAssignment = String.raw`([^\s"'\\,;<>()[\]{}\x60]{1,256})(?=${assignmentEnd})`;
 const standIn = /^(?:null|undefined|changeme|placeholder|redacted|\[redacted\]|<redacted>|\*+|your[ _-](?:password|api[ _-]?(?:token|key))(?:[ _-]here)?)$/iu;
 const variableReference = /^(?:\$\{[^}]+\}|\$[A-Z_][A-Z_0-9]*|process\.env\..+)$/iu;
 
 function assignmentPattern(labels: string): RegExp {
   return new RegExp(
-    String.raw`(?<![\p{L}\p{M}\p{N}_'"\\-])(?:"(?:${labels})"|'(?:${labels})'|(?:${labels}))[ \t]{0,16}[:=][ \t]{0,16}${assignmentValue}`,
+    String.raw`(?<![\p{L}\p{M}\p{N}_'"\\-])(?:"(?:${labels})"|'(?:${labels})'|(?:${labels}))[ \t]{0,16}[:=][ \t]{0,16}(?:${quotedAssignment}|${unquotedAssignment})`,
     'dgiu',
   );
 }
@@ -69,6 +71,8 @@ function isPassportNumber(value: string): boolean {
 
 const dnsLabels = String.raw`(?:[A-Za-z0-9-]{1,63}\.){1,126}`;
 const domainEnd = String.raw`(?![\p{L}\p{M}\p{N}_@-]|\.[\p{L}\p{M}\p{N}_.@-])`;
+// RFC 5322 atext punctuation can precede a supported suffix in an unsupported local part.
+const emailStart = String.raw`(?<![\p{L}\p{M}\p{N}.!#$%&'*+/=?^_\x60{|}~@-])`;
 
 export const rules: readonly Rule[] = [
   {
@@ -119,7 +123,7 @@ export const rules: readonly Rule[] = [
     severity: 'MEDIUM',
     ruleId: 'email.ascii',
     pattern: new RegExp(
-      String.raw`(?<![\p{L}\p{M}\p{N}._%+@-])[A-Za-z0-9._%+-]{1,64}@${dnsLabels}[A-Za-z]{2,63}${domainEnd}`,
+      String.raw`${emailStart}[A-Za-z0-9._%+-]{1,64}@${dnsLabels}[A-Za-z]{2,63}${domainEnd}`,
       'dgu',
     ),
     validate: isEmail,

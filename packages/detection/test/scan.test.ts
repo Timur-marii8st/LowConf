@@ -21,6 +21,7 @@ describe('scan rules', () => {
   it.each([
     ['api.assign', 'API_TOKEN', 'HIGH', 'API_TOKEN=SyntheticDemo42', 'SyntheticDemo42'],
     ['api.assign', 'API_TOKEN', 'HIGH', '{"api_key": "Fake.TEST~Api42=="}', 'Fake.TEST~Api42=='],
+    ['api.assign', 'API_TOKEN', 'HIGH', "Use api_key='SyntheticDemo42'.", 'SyntheticDemo42'],
     ['api.bearer', 'API_TOKEN', 'HIGH', 'Authorization: Bearer DemoToken_42', 'DemoToken_42'],
     ['api.github', 'API_TOKEN', 'HIGH', github, github],
     ['api.github', 'API_TOKEN', 'HIGH', githubFineGrained, githubFineGrained],
@@ -29,9 +30,11 @@ describe('scan rules', () => {
     ['password.assign', 'PASSWORD', 'HIGH', 'export password=fake-secret', 'fake-secret'],
     ['password.assign', 'PASSWORD', 'HIGH', 'пароль: "тест 😀 e\u0301 "', 'тест 😀 e\u0301 '],
     ['password.assign', 'PASSWORD', 'HIGH', "'pwd': 'fake with spaces'", 'fake with spaces'],
+    ['password.assign', 'PASSWORD', 'HIGH', 'Use password="DemoSecret". Then continue.', 'DemoSecret'],
     ['email.ascii', 'EMAIL', 'MEDIUM', 'Почта 😊 demo+test@example.invalid.', 'demo+test@example.invalid'],
     ['phone.ru', 'PHONE', 'MEDIUM', 'Телефон +7 (999) 000-00-00.', '+7 (999) 000-00-00'],
     ['phone.ru', 'PHONE', 'MEDIUM', '8-999-000-00-00', '8-999-000-00-00'],
+    ['phone.ru', 'PHONE', 'MEDIUM', '+7 (999) 000-00-00 доб. 123', '+7 (999) 000-00-00'],
     ['inn.checksum', 'INN', 'MEDIUM', 'ИНН: ' + inn10, inn10],
     ['inn.checksum', 'INN', 'MEDIUM', 'ИНН: ' + inn12, inn12],
     ['passport.ru.label', 'PASSPORT_RU', 'HIGH', 'Паспорт РФ № 99 00 345678', '99 00 345678'],
@@ -57,6 +60,9 @@ describe('scan rules', () => {
     ['password.assign escaped newline', 'password="fake\\npassword"'],
     ['password.assign multiline value', 'password="fake\npassword"'],
     ['password.assign merged tokens', 'password="fake"suffix'],
+    ['password.assign quoted concatenation', 'password="DemoSecret" + "DemoSuffix"'],
+    ['password.assign quoted expression', 'password="DemoSecret".trim()'],
+    ['api.assign quoted concatenation', "api_key='SyntheticDemo42'\t+\n'DemoSuffix'"],
     ['email.ascii invalid labels', 'demo..test@example.invalid and demo@-example.invalid'],
     ['email.ascii malformed domain', 'demo@example.invalid_label demo@example.invalid.3'],
     ['email.ascii Unicode local name', 'тест@example.invalid эdemo@example.invalid'],
@@ -70,6 +76,10 @@ describe('scan rules', () => {
     ['host.internal invalid DNS labels', '-name.internal bad_.local ſervice.internal'],
   ])('ignores a hard negative for %s', (_, text) => {
     expect(scan(text)).toEqual(noFindings);
+  });
+
+  it.each([..."!#$&'*/=?^`{|}~"])('ignores an email suffix after %s in the local part', (character) => {
+    expect(scan('demo' + character + 'test@example.invalid')).toEqual(noFindings);
   });
 });
 
