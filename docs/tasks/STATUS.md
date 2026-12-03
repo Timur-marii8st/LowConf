@@ -4,7 +4,7 @@
 
 | ID | State | Owner | Base SHA | Commit | Checks / blocker |
 |---|---|---|---|---|---|
-| A00 | TODO | — | — | — | — |
+| A00 | CLAIMED | coordinator | d7154b4 | — | `agent/A00-toolchain` |
 | A01 | TODO | — | — | — | — |
 | A02 | TODO | — | — | — | — |
 | A03 | TODO | — | — | — | — |
