@@ -165,6 +165,111 @@ describe('Claude adapter', () => {
     expect(received).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['composer marker', '<div contenteditable="plaintext-only"></div>', 'data-lovconf-composer', ''],
+    ['contenteditable', '<div data-lovconf-composer></div>', 'contenteditable', 'plaintext-only'],
+    ['send marker', '<button type="submit"></button>', 'data-lovconf-send', ''],
+    ['send type', '<button data-lovconf-send type="button"></button>', 'type', 'SUBMIT'],
+    ['form marker', '<form></form>', 'data-lovconf-fixture', 'claude'],
+    ['button disabled', '', 'disabled', ''],
+    ['button form owner', '', 'form', 'another-form'],
+  ])('invalidates a %s change restored before observer delivery', (_kind, markup, attribute, value) => {
+    const { form, button, received } = fixture();
+    let target: Element = button;
+    if (markup) {
+      document.body.insertAdjacentHTML('beforeend', markup);
+      target = document.body.lastElementChild!;
+      if (!target.matches('form')) form.append(target);
+    }
+    const adapter = createFixtureAdapter(document);
+    const { onInvalidate } = bind(adapter);
+    const expected = snapshot(adapter);
+
+    const original = target.getAttribute(attribute);
+    target.setAttribute(attribute, value);
+    if (original === null) target.removeAttribute(attribute);
+    else target.setAttribute(attribute, original);
+
+    expect(adapter.commit(expected)).toEqual({ ok: false, code: 'STALE' });
+    expect(adapter.replace(expected, 'replacement')).toEqual({ ok: false, code: 'STALE' });
+    expect(onInvalidate).toHaveBeenCalledOnce();
+    expect(received).not.toHaveBeenCalled();
+  });
+
+  it('detects an alternate composer whose two selector attributes change in the same batch', async () => {
+    const { form, received } = fixture();
+    const alternate = form.appendChild(document.createElement('div'));
+    const adapter = createFixtureAdapter(document);
+    const { onInvalidate } = bind(adapter);
+    const expected = snapshot(adapter);
+
+    alternate.setAttribute('data-lovconf-composer', '');
+    alternate.setAttribute('contenteditable', 'plaintext-only');
+    alternate.removeAttribute('data-lovconf-composer');
+    alternate.removeAttribute('contenteditable');
+    await Promise.resolve();
+
+    expect(onInvalidate).toHaveBeenCalledOnce();
+    expect(adapter.commit(expected)).toEqual({ ok: false, code: 'STALE' });
+    expect(received).not.toHaveBeenCalled();
+  });
+
+  it('invalidates temporary inherited disabling of the send button', () => {
+    const { form, button, received } = fixture();
+    const fieldset = form.appendChild(document.createElement('fieldset'));
+    fieldset.append(button);
+    const adapter = createFixtureAdapter(document);
+    const { onInvalidate } = bind(adapter);
+    const expected = snapshot(adapter);
+
+    fieldset.disabled = true;
+    fieldset.disabled = false;
+
+    expect(adapter.commit(expected)).toEqual({ ok: false, code: 'STALE' });
+    expect(onInvalidate).toHaveBeenCalledOnce();
+    expect(received).not.toHaveBeenCalled();
+  });
+
+  it('invalidates a temporary id collision for the explicit form owner', () => {
+    const { form, button, received } = fixture();
+    const alternate = document.body.insertBefore(document.createElement('div'), form);
+    form.id = 'fixture-owner';
+    button.setAttribute('form', form.id);
+    const adapter = createFixtureAdapter(document);
+    const { onInvalidate } = bind(adapter);
+    const expected = snapshot(adapter);
+
+    alternate.id = form.id;
+    expect(button.form).toBeNull();
+    alternate.removeAttribute('id');
+
+    expect(adapter.commit(expected)).toEqual({ ok: false, code: 'STALE' });
+    expect(onInvalidate).toHaveBeenCalledOnce();
+    expect(received).not.toHaveBeenCalled();
+  });
+
+  it('keeps a snapshot valid after unrelated changes to watched attributes', () => {
+    const { form, received } = fixture();
+    const alternate = form.appendChild(document.createElement('div'));
+    const otherButton = form.appendChild(document.createElement('button'));
+    const unrelated = document.body.appendChild(document.createElement('fieldset'));
+    const adapter = createFixtureAdapter(document);
+    const { onInvalidate } = bind(adapter);
+    const expected = snapshot(adapter);
+
+    alternate.setAttribute('contenteditable', 'plaintext-only');
+    alternate.removeAttribute('contenteditable');
+    otherButton.setAttribute('type', 'submit');
+    otherButton.setAttribute('form', 'another-form');
+    otherButton.setAttribute('disabled', '');
+    unrelated.setAttribute('disabled', '');
+    unrelated.setAttribute('id', 'another-form');
+
+    expect(adapter.commit(expected)).toEqual({ ok: true, value: 'DISPATCHED' });
+    expect(onInvalidate).not.toHaveBeenCalled();
+    expect(received).toHaveBeenCalledOnce();
+  });
+
   it('blocks ambiguity and invalidates a same-text replacement composer', async () => {
     const { form, composer, button, received } = fixture();
     const adapter = createFixtureAdapter(document);

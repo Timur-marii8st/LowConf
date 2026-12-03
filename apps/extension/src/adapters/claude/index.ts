@@ -2,9 +2,16 @@ import type { Result } from '@lovconf/contracts';
 
 import type { Adapter, Snapshot } from '../../ports';
 
-const formSelector = 'form[data-lovconf-fixture="claude"]';
-const composerSelector = '[data-lovconf-composer][contenteditable="plaintext-only"]';
-const sendSelector = 'button[data-lovconf-send][type="submit"]';
+const formMarker = 'data-lovconf-fixture';
+const composerMarker = 'data-lovconf-composer';
+const sendMarker = 'data-lovconf-send';
+const fixtureName = 'claude';
+const composerMode = 'plaintext-only';
+const submitType = 'submit';
+const formSelector = `form[${formMarker}="${fixtureName}"]`;
+const composerSelector = `[${composerMarker}][contenteditable="${composerMode}"]`;
+const sendSelector = `button[${sendMarker}][type="${submitType}"]`;
+const fixtureSelectors = `${formSelector}, ${composerSelector}, ${sendSelector}`;
 
 interface Controls {
   readonly form: HTMLFormElement;
@@ -79,18 +86,76 @@ function readText(parent: Element): string {
   return text;
 }
 
-function affectsCurrentControls(record: MutationRecord, controls: Controls | undefined): boolean {
-  if (!controls) return false;
-  const { composer, form, send } = controls;
-  if (record.type === 'attributes') {
-    return record.target === composer || record.target === form || record.target.contains(send);
+function affectsReadinessAttribute(
+  target: Element,
+  name: string,
+  oldValue: string | null,
+  valueOf: (name: string) => string | null,
+  send: HTMLButtonElement,
+): boolean {
+  const value = valueOf(name);
+  if (value === oldValue) return false;
+  switch (name) {
+    case formMarker:
+      return target.localName === 'form' && (value === fixtureName || oldValue === fixtureName);
+    case composerMarker:
+      return valueOf('contenteditable') === composerMode && (value === null || oldValue === null);
+    case 'contenteditable':
+      return valueOf(composerMarker) !== null && (value === composerMode || oldValue === composerMode);
+    case sendMarker:
+      return target.localName === 'button' && valueOf('type')?.toLowerCase() === submitType
+        && (value === null || oldValue === null);
+    case 'type':
+      return target.localName === 'button' && valueOf(sendMarker) !== null
+        && (value?.toLowerCase() === submitType) !== (oldValue?.toLowerCase() === submitType);
+    case 'disabled':
+      return (value === null || oldValue === null)
+        && (target === send || (target.localName === 'fieldset' && target.contains(send)));
+    case 'form':
+      return target === send;
+    case 'id': {
+      const ownerId = send.getAttribute('form');
+      return Boolean(ownerId && (ownerId === value || ownerId === oldValue));
+    }
+    default:
+      return false;
   }
+}
+
+function affectsControlTree(record: MutationRecord, { composer, form, send }: Controls): boolean {
   if (composer.contains(record.target)) return true;
-  const fixtureSelectors = `${formSelector}, ${composerSelector}, ${sendSelector}`;
   return [...record.addedNodes, ...record.removedNodes].some((node) => (
     node.contains(composer) || node.contains(form) || node.contains(send)
     || (node.nodeType === 1 && ((node as Element).matches(fixtureSelectors) || (node as Element).querySelector(fixtureSelectors)))
   ));
+}
+
+function affectsReadiness(records: readonly MutationRecord[], controls: Controls | undefined): boolean {
+  if (!controls) return false;
+  const history = new Map<Element, Map<string, string | null>>();
+  // Walk back from the final values, keeping each selector's attributes in the same moment of the batch.
+  for (const record of [...records].reverse()) {
+    if (record.type !== 'attributes') {
+      if (affectsControlTree(record, controls)) return true;
+      continue;
+    }
+
+    const name = record.attributeName;
+    if (!name || record.attributeNamespace !== null) continue;
+    const target = record.target as Element;
+    let values = history.get(target);
+    if (!values) {
+      values = new Map();
+      history.set(target, values);
+    }
+    const valueOf = (attribute: string): string | null => {
+      const historicalValue = values.get(attribute);
+      return historicalValue === undefined ? target.getAttribute(attribute) : historicalValue;
+    };
+    if (affectsReadinessAttribute(target, name, record.oldValue, valueOf, controls.send)) return true;
+    values.set(name, record.oldValue);
+  }
+  return false;
 }
 
 // Test harness entry point. Production only uses the no-argument factory above.
@@ -126,7 +191,7 @@ export function createFixtureAdapter(document: Document): Adapter {
     if (force || (previous && (
       previous.route !== next.route || previous.ready !== next.ready || previous.text !== next.text
       || !sameControls(previous.controls, controls)
-      || [...records, ...pending].some((record) => affectsCurrentControls(record, previous.controls))
+      || affectsReadiness([...records, ...pending], previous.controls)
     ))) {
       revision += 1;
       invalidate?.();
@@ -207,8 +272,8 @@ export function createFixtureAdapter(document: Document): Adapter {
       subtree: true,
       childList: true,
       characterData: true,
-      attributes: true,
-      attributeFilter: ['data-lovconf-fixture', 'data-lovconf-composer', 'data-lovconf-send', 'contenteditable', 'type', 'form', 'disabled', 'id'],
+      attributeOldValue: true,
+      attributeFilter: [formMarker, composerMarker, sendMarker, 'contenteditable', 'type', 'form', 'disabled', 'id'],
     });
     for (const type of ['click', 'keydown', 'submit']) view.addEventListener(type, onSend, options);
     for (const type of ['input', 'compositionstart', 'compositionend']) view.addEventListener(type, onEdit, options);
