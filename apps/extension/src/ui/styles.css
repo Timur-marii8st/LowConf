@@ -1,0 +1,124 @@
+:host {
+  all: initial !important;
+}
+
+.surface {
+  color: #172033;
+  color-scheme: light;
+  font: 16px/1.5 system-ui, sans-serif;
+  text-align: start;
+}
+
+dialog {
+  box-sizing: border-box;
+  width: min(32em, calc(100% - 2em));
+  padding: clamp(1em, 4vw, 1.5em);
+  border: 1px solid #8e9bb0;
+  border-radius: 0.75em;
+  color: inherit;
+  background: #fff;
+  box-shadow: 0 0.75em 3em #19243738;
+}
+
+dialog::backdrop {
+  background: #10162999;
+}
+
+h2 {
+  margin: 0 0 0.625em;
+  font-size: 1.25em;
+  line-height: 1.25;
+}
+
+p {
+  margin: 0;
+}
+
+ul {
+  margin: 0.75em 0 0;
+  padding-inline-start: 1.375em;
+}
+
+.count {
+  padding: 0 0.375em;
+  border-radius: 0.25em;
+  color: #334058;
+  background: #edf2fb;
+  font-weight: 600;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.625em;
+  margin-top: 1.25em;
+}
+
+button {
+  box-sizing: border-box;
+  min-height: 2.75em;
+  padding: 0.375em 0.875em;
+  border: 1px solid #78869c;
+  border-radius: 0.375em;
+  color: #172033;
+  background: #fff;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+button:hover {
+  background: #edf2fb;
+}
+
+.primary {
+  border-color: #204e9f;
+  color: #fff;
+  background: #204e9f;
+}
+
+.primary:hover {
+  border-color: #173c81;
+  background: #173c81;
+}
+
+button:focus-visible {
+  outline: 2px solid #204e9f;
+  outline-offset: 3px;
+}
+
+.status {
+  position: fixed;
+  z-index: 2147483647;
+  inset-inline-end: 0.75em;
+  inset-block-end: 0.75em;
+  box-sizing: border-box;
+  max-width: calc(100% - 1.5em);
+  padding: 0.375em 0.625em;
+  border: 1px solid #78869c;
+  border-radius: 0.375em;
+  background: #fff;
+  font-size: 0.8125em;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
+
+.degraded {
+  border: 1px solid #a34a24;
+  color: #632a14;
+  background: #fff4ea;
+  font-weight: 700;
+}
+
+dialog .degraded {
+  margin-bottom: 0.625em;
+  padding: 0.375em 0.625em;
+  border-radius: 0.375em;
+}
+
+@media (forced-colors: active) {
+  button:focus-visible {
+    outline-color: Highlight;
+  }
+}
