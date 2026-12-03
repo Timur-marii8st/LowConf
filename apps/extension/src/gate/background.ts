@@ -52,8 +52,9 @@ export function startBackground(): void {
     try {
       port.postMessage(message);
     } catch {
-      clients.delete(port);
-      acknowledge(port);
+      // Delivery failure leaves the renderer's policy unknown. Keep it registered
+      // until an actual disconnect, including for any later save attempt.
+      if (suspension?.waiting.has(port)) suspension.resolve(false);
     }
   }
 

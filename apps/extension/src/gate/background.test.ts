@@ -161,6 +161,27 @@ describe('trusted MV3 policy and audit broker', () => {
     }
   });
 
+  it('rejects policy writes and retries when revocation delivery throws on a connected port', async () => {
+    mock.get.mockResolvedValue({ [policyKey]: DEFAULT_POLICY });
+    startBackground();
+    await request({ type: 'READ_SETTINGS' });
+    const port = connect();
+    port.postMessage.mockImplementation((message: { type: string }) => {
+      if (message.type === 'SUSPEND') throw new Error('Synthetic delivery failure');
+    });
+    const save = { type: 'SAVE_POLICY', rules: { ...DEFAULT_POLICY.rules, EMAIL: 'WARN' } };
+
+    expect(await request(save)).toBeNull();
+    expect(await request(save)).toBeNull();
+    expect(port.postMessage.mock.calls.filter(([message]) => message.type === 'SUSPEND')).toHaveLength(2);
+    expect(await request({ type: 'READ_SETTINGS' })).toMatchObject({ policy: DEFAULT_POLICY });
+    expect(mock.set).not.toHaveBeenCalled();
+
+    port.onDisconnect.addListener.mock.calls[0]?.[0]();
+    expect(await request(save)).toMatchObject({ policy: { rules: save.rules } });
+    expect(mock.set).toHaveBeenCalledTimes(1);
+  });
+
   it('authenticates audit sources and settings requests independently', async () => {
     startBackground();
     const event = { provider: 'chatgpt', outcome: 'BLOCKED', categories: ['EMAIL'] };
