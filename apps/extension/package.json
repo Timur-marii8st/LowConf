@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "build": "wxt build -b chrome --mv3",
-    "typecheck": "wxt prepare -b chrome --mv3 && tsc --noEmit",
+    "typecheck": "wxt prepare && tsc --noEmit",
     "test": "vitest run --passWithNoTests"
   },
   "dependencies": {
