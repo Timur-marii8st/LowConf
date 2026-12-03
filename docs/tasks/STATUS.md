@@ -11,9 +11,9 @@
 | A04 | MERGED | a04_sanitizer | c10ecb6 | 56b9305 | Независимое ревью, 21 тест, typecheck |
 | A05 | MERGED | a05_chatgpt, a05_replay_fix | c10ecb6 | 39b14c2 | Независимое ревью и регрессии, 19 тестов, live UNVERIFIED |
 | A06 | MERGED | a06_claude, a06_stale_fix | c10ecb6 | 57a8893 | Независимое ревью и регрессии, 24 теста, live UNVERIFIED |
-| A07 | CLAIMED | a07_ui | c10ecb6 | — | `agent/A07-ui`, `/home/timur/lovconf-A07` |
+| A07 | MERGED | a07_ui, a07_consent_fix | c10ecb6 | 297513d | Независимое ревью и регрессия, 7 тестов, typecheck |
 | A08 | MERGED | a08_audit | c10ecb6 | a0b4794 | Независимое ревью, 7 тестов, typecheck |
-| A09 | CLAIMED | a09_qa | c10ecb6 | — | `agent/A09-qa`, `/home/timur/lovconf-A09` |
+| A09 | MERGED | a09_qa | c10ecb6 | dbc24b0 | Независимое ревью, 7 smoke в Chromium, frozen test v1: 28 записей |
 | A10 | MERGED | a10_pipeline | 3a128d2 | 842e831 | Независимое ревью, 18 тестов, typecheck |
 | A11 | TODO | — | — | — | — |
 | A12 | TODO | — | — | — | — |

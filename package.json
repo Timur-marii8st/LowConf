@@ -11,7 +11,9 @@
     "lint": "eslint .",
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm --filter @lovconf/extension prepare:types && vitest run --passWithNoTests",
-    "build": "pnpm -r build"
+    "build": "pnpm -r build",
+    "test:e2e": "node tests/e2e/run.mjs",
+    "test:corpus": "node tests/evaluation/validate-corpus.ts"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
