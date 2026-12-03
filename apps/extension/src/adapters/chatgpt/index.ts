@@ -8,6 +8,7 @@ const fixtureSelectors = `${formSelector}, ${composerSelector}, ${sendSelector}`
 const markerAttributes = [
   'data-lovconf-chatgpt-fixture', 'data-lovconf-chatgpt-composer', 'data-lovconf-chatgpt-send',
 ];
+const attemptEvents = ['click', 'keydown', 'submit'];
 
 interface Controls {
   form: HTMLFormElement;
@@ -81,20 +82,12 @@ export function createChatGptAdapterForDocument(document: Document): Adapter {
   let composing: Element | undefined;
   let notifyingAttempt = false;
   let applyingReplacement = false;
+  let replaying = false;
   let session: {
     observer: MutationObserver;
     onInvalidate: () => void;
     dispose: () => void;
     failedCapture: boolean;
-  } | undefined;
-  let replay: {
-    event: MouseEvent;
-    form: HTMLFormElement;
-    send: HTMLButtonElement;
-    expected: Snapshot;
-    clickSeen: boolean;
-    submitSeen: boolean;
-    failed: boolean;
   } | undefined;
   let observed: Observed = { controls: undefined, text: undefined, url: document.URL };
 
@@ -163,7 +156,6 @@ export function createChatGptAdapterForDocument(document: Document): Adapter {
       listeners.abort();
       observer.disconnect();
       session = undefined;
-      replay = undefined;
       composing = undefined;
       attemptRevision = undefined;
       observed = { controls: undefined, text: undefined, url: document.URL };
@@ -171,31 +163,8 @@ export function createChatGptAdapterForDocument(document: Document): Adapter {
     }
 
     function capture(event: Event): void {
+      if (replaying) return;
       const form = formForEvent(event);
-      const guarded = replay;
-      if (guarded) {
-        const replayClick = event === guarded.event;
-        const replaySubmit = event instanceof browser.SubmitEvent && event.type === 'submit' &&
-          event.submitter === guarded.send;
-        if (!form && !replayClick && !replaySubmit) return;
-        const click = replayClick && !guarded.clickSeen;
-        const submit = replaySubmit && guarded.clickSeen && !guarded.submitSeen;
-        let allowed = false;
-        try {
-          if (form === guarded.form && (click || submit)) {
-            allowed = verify(guarded.expected).ok && session === active;
-            guarded.clickSeen ||= click;
-            guarded.submitSeen ||= submit;
-          }
-        } finally {
-          if (!allowed) {
-            guarded.failed ||= click || submit;
-            stop(event);
-          }
-        }
-        return;
-      }
-
       if (!form) return;
       stop(event);
       if (!event.cancelable) active.failedCapture = true;
@@ -220,7 +189,7 @@ export function createChatGptAdapterForDocument(document: Document): Adapter {
       synchronize(true);
     }
 
-    for (const type of ['click', 'keydown', 'submit']) browser.addEventListener(type, capture, listenerOptions);
+    for (const type of attemptEvents) browser.addEventListener(type, capture, listenerOptions);
     for (const type of ['input', 'change', 'compositionstart', 'compositionend']) {
       browser.addEventListener(type, onEdit, listenerOptions);
     }
@@ -245,7 +214,7 @@ export function createChatGptAdapterForDocument(document: Document): Adapter {
     replace(expected, text) {
       const result = verify(expected);
       if (!result.ok) return result;
-      if (composing || replay || applyingReplacement) return stale;
+      if (composing || replaying || applyingReplacement) return stale;
       const { composer, form, send } = result.value;
       const url = document.URL;
       const setter = Object.getOwnPropertyDescriptor(browser.HTMLTextAreaElement.prototype, 'value')?.set;
@@ -267,24 +236,62 @@ export function createChatGptAdapterForDocument(document: Document): Adapter {
       }
     },
     commit(expected) {
-      if (replay || applyingReplacement) return commitFailed;
+      if (replaying || applyingReplacement) return commitFailed;
       const result = verify(expected);
       if (!result.ok) return result;
       if (composing || attemptRevision !== revision || usedRevision === revision) return stale;
       const { form, send } = result.value;
+      const active = session;
       const event = new browser.MouseEvent('click', { bubbles: true, cancelable: true, composed: true });
-      const guarded = { event, form, send, expected: { ...expected }, clickSeen: false, submitSeen: false, failed: false };
+      const authorized = { ...expected };
+      const listeners = new browser.AbortController();
+      const listenerOptions = { capture: true, signal: listeners.signal };
+      let clickSeen = false;
+      let submitSeen = false;
+      let failed = false;
+
+      function guardReplay(candidate: Event): void {
+        const eventForm = formForEvent(candidate);
+        const isClick = candidate === event;
+        const targetsForm = candidate.type === 'submit' && candidate.target === form;
+        // The click handler may reassign the button before its native activation.
+        const submitsButtonForm = candidate.type === 'submit' && candidate instanceof browser.SubmitEvent &&
+          candidate.submitter === send && candidate.target === send.form;
+        if (!eventForm && !isClick && !targetsForm && !submitsButtonForm) return;
+
+        const click = isClick && !clickSeen;
+        const submit = targetsForm && submitsButtonForm && clickSeen && !submitSeen;
+        let allowed = false;
+        try {
+          if (!failed && eventForm === form && (click || submit) && session === active) {
+            allowed = verify(authorized).ok && session === active;
+            if (allowed) {
+              clickSeen ||= click;
+              submitSeen ||= submit;
+            }
+          }
+        } finally {
+          if (!allowed) {
+            failed ||= click || submit;
+            stop(candidate);
+          }
+        }
+      }
+
       attemptRevision = undefined;
       usedRevision = revision;
-      replay = guarded;
+      replaying = true;
       try {
+        // Native activation follows the click listeners and can outlive a reentrant unbind.
+        for (const type of attemptEvents) browser.addEventListener(type, guardReplay, listenerOptions);
         send.dispatchEvent(event);
-        if (!guarded.clickSeen || guarded.failed) return commitFailed;
+        if (!submitSeen || failed) return commitFailed;
         return { ok: true, value: 'DISPATCHED' };
       } catch {
         return commitFailed;
       } finally {
-        replay = undefined;
+        listeners.abort();
+        replaying = false;
       }
     },
   };

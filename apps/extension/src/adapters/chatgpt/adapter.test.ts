@@ -172,6 +172,58 @@ describe('ChatGPT synthetic adapter', () => {
     expect(submitted).toEqual([]);
   });
 
+  it('blocks the native follow-up submit when the replay click handler edits and unbinds', () => {
+    bind();
+    click();
+    const pending = snapshot();
+    send.addEventListener('click', () => {
+      composer.value = 'Изменено перед unbind';
+      cleanup?.();
+    });
+    const result = adapter.commit(pending);
+    expect(submitted).toEqual([]);
+    expect(result).toEqual({ ok: false, code: 'COMMIT_FAILED' });
+    expect(adapter.isReady()).toBe(false);
+    expect(enter().defaultPrevented).toBe(false);
+  });
+
+  it('fails commit if the replay click is cancelled before a submit', () => {
+    bind();
+    click();
+    send.addEventListener('click', (event) => { event.preventDefault(); });
+    expect(adapter.commit(snapshot())).toEqual({ ok: false, code: 'COMMIT_FAILED' });
+    expect(submitted).toEqual([]);
+  });
+
+  it('ignores a submit on an unrelated form with the replay button as submitter', () => {
+    const unrelated = document.createElement('form');
+    const otherSubmits = vi.fn();
+    unrelated.addEventListener('submit', otherSubmits);
+    document.body.append(unrelated);
+    bind();
+    click();
+    send.addEventListener('click', () => {
+      unrelated.dispatchEvent(new SubmitEvent('submit', { bubbles: true, cancelable: true, submitter: send }));
+    });
+    expect(adapter.commit(snapshot())).toEqual({ ok: true, value: 'DISPATCHED' });
+    expect(otherSubmits).toHaveBeenCalledTimes(1);
+    expect(submitted).toEqual([initial]);
+  });
+
+  it('blocks native activation if the replay click handler reassigns the button to a different form', () => {
+    const unrelated = document.createElement('form');
+    unrelated.id = 'other-form';
+    const otherSubmits = vi.fn((event: SubmitEvent) => { event.preventDefault(); });
+    unrelated.addEventListener('submit', otherSubmits);
+    document.body.append(unrelated);
+    bind();
+    click();
+    send.addEventListener('click', () => { send.setAttribute('form', unrelated.id); });
+    expect(adapter.commit(snapshot())).toEqual({ ok: false, code: 'COMMIT_FAILED' });
+    expect(otherSubmits).not.toHaveBeenCalled();
+    expect(submitted).toEqual([]);
+  });
+
   it('invalidates edits even if the draft returns to its old text', () => {
     bind();
     click();
