@@ -47,6 +47,7 @@ export function startGate({ adapter, ui, audit, policy: initialPolicy }: GateOpt
   let dialog: Dialog | undefined;
   let timeout: ReturnType<typeof setTimeout> | undefined;
   let expiresAt: number | undefined;
+  // Policy updates and inactivity can revoke approvals without advancing the adapter revision.
   let attemptedRevision: number | undefined;
   let bound = false;
   let disposed = false;
@@ -104,7 +105,9 @@ export function startGate({ adapter, ui, audit, policy: initialPolicy }: GateOpt
 
   function invalidate(): void {
     epoch += 1;
-    attemptedRevision = undefined;
+    // C4: the adapter's invalidation signal cannot distinguish a text edit from a
+    // composer or chat change. Clear the session on any such signal or timeout.
+    // The guarded replacement below handles its own synchronous edit and readback.
     if (!replacing) clearSession();
     closeDialog();
     if (!busy) refreshStatus();

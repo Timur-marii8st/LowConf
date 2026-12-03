@@ -80,6 +80,25 @@ describe('gate', () => {
     expect(audit.record).toHaveBeenCalledExactlyOnceWith({ provider: 'chatgpt', outcome: 'ALLOWED', categories: [] });
   });
 
+  it.each(['policy update', 'inactivity timeout'] as const)('keeps a consumed revision after a %s', async (invalidation) => {
+    vi.useFakeTimers();
+    const text = 'Explain a loop.';
+    const { attempt, adapter, gate, edit } = setup(text);
+    attempt();
+    await Promise.resolve();
+
+    if (invalidation === 'policy update') gate.setPolicy({ ...DEFAULT_POLICY, revision: 'new-policy' });
+    else vi.advanceTimersByTime(30 * 60 * 1000);
+
+    attempt();
+    expect(adapter.commit).toHaveBeenCalledExactlyOnceWith({ text, revision: 1 });
+    await Promise.resolve();
+
+    edit(text);
+    attempt();
+    expect(adapter.commit.mock.calls).toEqual([[{ text, revision: 1 }], [{ text, revision: 2 }]]);
+  });
+
   it('fails closed on unavailable capture or malformed policy', async () => {
     const { attempt, gate, adapter, ui, choice, readiness } = setup('Explain a loop.', null);
     expect(ui.setStatus).toHaveBeenLastCalledWith('DEGRADED');
