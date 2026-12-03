@@ -4,6 +4,7 @@ export default defineConfig({
   modules: ['@wxt-dev/module-react'],
   manifest: {
     name: 'LovConf',
-    description: 'LovConf development scaffold',
+    description: 'Локальная проверка черновиков перед отправкой',
+    permissions: ['storage'],
   },
 });

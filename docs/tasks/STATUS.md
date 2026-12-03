@@ -12,7 +12,7 @@
 | A05 | MERGED | a05_chatgpt, a05_replay_fix | c10ecb6 | 39b14c2 | Независимое ревью и регрессии, 19 тестов, live UNVERIFIED |
 | A06 | MERGED | a06_claude, a06_stale_fix | c10ecb6 | 57a8893 | Независимое ревью и регрессии, 24 теста, live UNVERIFIED |
 | A07 | CLAIMED | a07_ui | c10ecb6 | — | `agent/A07-ui`, `/home/timur/lovconf-A07` |
-| A08 | CLAIMED | a08_audit | c10ecb6 | — | `agent/A08-audit`, `/home/timur/lovconf-A08` |
+| A08 | MERGED | a08_audit | c10ecb6 | a0b4794 | Независимое ревью, 7 тестов, typecheck |
 | A09 | CLAIMED | a09_qa | c10ecb6 | — | `agent/A09-qa`, `/home/timur/lovconf-A09` |
 | A10 | MERGED | a10_pipeline | 3a128d2 | 842e831 | Независимое ревью, 18 тестов, typecheck |
 | A11 | TODO | — | — | — | — |
