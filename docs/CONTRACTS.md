@@ -4,7 +4,7 @@ A01 зафиксирован в `main` на `c10ecb6a3b51b367d3a0d1006d433ba2716
 
 - [@lovconf/contracts](../packages/contracts/src/index.ts) экспортирует DTO C1, `MAX_TEXT_LENGTH`, `parsePolicy`, а также `AuditEvent`, `AuditOutcome` и `parseAuditEvent`.
 - [Порты расширения](../apps/extension/src/ports.ts) экспортируют типы C6–C7, сигнатуры `CreateAdapter`, `CreateUI` и `CreateAuditSink` и реэкспортируют `parseAuditEvent`. Реализации фабрик закреплены за A05–A08.
-- Ревизия policy содержит 1–64 символа ASCII. Первый символ — буква или цифра. Далее допустимы также точка, дефис и подчёркивание. Невалидная policy возвращает `INVALID_POLICY`; невалидное событие аудита возвращает `undefined`.
+- Ревизия policy содержит 1–64 символа ASCII. Первый символ — буква или цифра. Далее допустимы также точка, дефис и подчёркивание. Невалидная policy возвращает `INVALID_POLICY`. Невалидное событие аудита возвращает `undefined`.
 
 ## Навигация: один контракт — один файл
 
