@@ -15,5 +15,5 @@
 | A08 | MERGED | a08_audit | c10ecb6 | a0b4794 | Независимое ревью, 7 тестов, typecheck |
 | A09 | MERGED | a09_qa | c10ecb6 | dbc24b0 | Независимое ревью, 7 smoke в Chromium, frozen test v1: 28 записей |
 | A10 | MERGED | a10_pipeline | 3a128d2 | 842e831 | Независимое ревью, 18 тестов, typecheck |
-| A11 | CLAIMED | a11_gate | 17451d0 | — | `agent/A11-gate`, `/home/timur/lovconf-A11` |
+| A11 | REVIEW | a11_gate | 17451d0 | 29e5322 | Независимые ревью state machine и runtime wiring |
 | A12 | TODO | — | — | — | — |
