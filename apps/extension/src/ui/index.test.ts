@@ -61,9 +61,9 @@ describe('createUI', () => {
   });
 
   it.each([
-    ['WARN', 'Предупреждение ЛовКонф', 'Подтвердить отправку', 'CONFIRM_WARN'],
-    ['MASK', 'ЛовКонф предлагает замену', 'Применить замену', 'APPLY_MASK'],
-  ] as const)('shows the permitted %s action and consumes the choice once', (action, title, label, choice) => {
+    ['WARN', 'Предупреждение ЛовКонф', 'Подтвердить отправку'],
+    ['MASK', 'ЛовКонф предлагает замену', 'Применить замену'],
+  ] as const)('shows the permitted %s action and ignores synthetic confirmation', (action, title, label) => {
     const onChoice = vi.fn();
     const category = { kind: 'EMAIL', count: 2, raw: '<img src="lovconf-fixture">' } as const;
     ui.show({ action, categories: [category] }, onChoice);
@@ -81,8 +81,15 @@ describe('createUI', () => {
 
     const proceed = button(label);
     proceed.click();
-    proceed.click();
-    expect(onChoice.mock.calls).toEqual([[choice]]);
+    proceed.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, composed: true }));
+    expect(onChoice).not.toHaveBeenCalled();
+    expect(dialog()).toBe(element);
+    expect(element.open).toBe(true);
+
+    const cancel = button('Отмена');
+    cancel.click();
+    cancel.click();
+    expect(onChoice.mock.calls).toEqual([['CANCEL']]);
     expect(shadow().querySelector('dialog')).toBeNull();
     expect(document.activeElement).toBe(editor);
   });

@@ -69,7 +69,14 @@ function WarningDialog({ model, status, dialogRef, cancelRef, choose }: DialogPr
       <div className="actions">
         <button ref={cancelRef} type="button" onClick={() => choose('CANCEL')}>{cancelLabel}</button>
         {proceed && (
-          <button ref={proceedRef} className="primary" type="button" onClick={() => choose(proceed.choice)}>
+          <button
+            ref={proceedRef}
+            className="primary"
+            type="button"
+            onClick={(event) => {
+              if (event.nativeEvent.isTrusted) choose(proceed.choice);
+            }}
+          >
             {proceed.label}
           </button>
         )}
