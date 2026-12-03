@@ -16,4 +16,4 @@
 | A09 | MERGED | a09_qa | c10ecb6 | dbc24b0 | Независимое ревью, 7 smoke в Chromium, frozen test v1: 28 записей |
 | A10 | MERGED | a10_pipeline | 3a128d2 | 842e831 | Независимое ревью, 18 тестов, typecheck |
 | A11 | MERGED | a11_gate | 17451d0 | 88dd138 | Два независимых ревью и регрессии, 87 тестов расширения, live DEGRADED |
-| A12 | CLAIMED | a12_hardening | efc8f27 | — | Независимый повторный Chromium-прогон после правок A05/A06 |
+| A12 | REVIEW | a12_hardening | efc8f27 | 5278e93 | 302 теста и 62 E2E. Ревью проверок DOM, хранилища и сети |
