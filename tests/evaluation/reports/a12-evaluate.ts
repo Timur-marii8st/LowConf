@@ -9,8 +9,7 @@ import type { Observation } from '../metrics.ts';
 
 const corpus = loadCorpus();
 const testRecords = corpus.records.filter(({ split }) => split === 'test');
-// Read the four synthetic before/after previews locally. Each keeps its action
-// and surrounding context and replaces only the intended email or ID value.
+// Manual rubric from reading the four successful synthetic previews locally.
 const maskMeaning = new Map<string, 0 | 1 | 2>([
   ['test-conference-liaison', 2],
   ['test-multiline-ticket', 2],
@@ -18,6 +17,7 @@ const maskMeaning = new Map<string, 0 | 1 | 2>([
   ['test-hr-form-prototype', 2],
 ]);
 const reviewQueue: string[] = [];
+const exactMaskFixtureIds: string[] = [];
 const maskFailures: string[] = [];
 const exactSpanGaps: Record<string, { missing: string[]; extra: string[] }> = {};
 const policyGaps: { falseWarnings: string[]; dangerousAllows: string[] } = {
@@ -78,7 +78,19 @@ const observed: Observation[] = testRecords.map(({ id, text, labels }) => {
     if (!result.ok) maskFailures.push(id);
     else {
       reviewQueue.push(id);
-      meaning = maskMeaning.get(id);
+      const review = maskMeaning.get(id);
+      if (review !== undefined) {
+        const maskSpans = labels.filter(({ kind }) => DEFAULT_POLICY.rules[kind] === 'MASK');
+        if (maskSpans.length === 1) {
+          const [{ kind, start, end }] = maskSpans;
+          // Each reviewed fixture uses a fresh session with one expected MASK span.
+          const expected = text.slice(0, start) + `[${kind}_1]` + text.slice(end);
+          if (result.value.text === expected) {
+            exactMaskFixtureIds.push(id);
+            meaning = review;
+          }
+        }
+      }
     }
   }
   return {
@@ -89,8 +101,12 @@ const observed: Observation[] = testRecords.map(({ id, text, labels }) => {
   };
 });
 
+const failedExactMaskFixtureIds = [...maskMeaning.keys()].filter((id) => !exactMaskFixtureIds.includes(id));
 console.log(JSON.stringify({
   results: scoreCorpusSplit(corpus, 'test', observed),
   exactSpanGaps, policyGaps, successfulMaskFixtureIds: reviewQueue, maskFailures,
+  exactMask: { passed: exactMaskFixtureIds.length, checked: maskMeaning.size, exactMaskFixtureIds,
+    failedExactMaskFixtureIds },
   benchmark: { warmup, sampleCount, measurements, adversarial: warmBenchmark(observedAdversarial) },
 }, null, 2));
+if (failedExactMaskFixtureIds.length > 0) process.exitCode = 1;

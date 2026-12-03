@@ -3,8 +3,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test as base } from '@playwright/test';
-import type { BrowserContext, CDPSession, Page, Worker } from '@playwright/test';
+import type { BrowserContext, CDPSession, Worker } from '@playwright/test';
 import { readFixtureSubmissions } from '../fixture-harness';
+import { checkCanaryPageStores, hasCanaryInDom } from './canary-observations';
 
 const bundlePath = fileURLToPath(new URL('../../../apps/extension/.output/chrome-mv3/', import.meta.url));
 const canaryMarker = 'LOVCONF_FIXTURE_A12_CANARY_20261203';
@@ -113,12 +114,14 @@ const test = base.extend<{ mv3: BundleContext }>({
       const extensionPrefix = `chrome-extension://${id}/`;
       const extensionAssets = new Set((await readdir(bundlePath, { recursive: true }))
         .map((asset) => extensionPrefix + asset));
+      const requestAllowed = (method: string, url: string) =>
+        method === 'GET' && (files.has(url) || extensionAssets.has(url));
       context.on('request', (request) => {
         observed.requests.push(
           request.url().includes(canaryMarker) || (request.postData()?.includes(canaryMarker) ?? false)
           || Object.values(request.headers()).some((value) => value.includes(canaryMarker)),
         );
-        if (!files.has(request.url()) && !extensionAssets.has(request.url())) observed.unexpectedRequests.push(true);
+        if (!requestAllowed(request.method(), request.url())) observed.unexpectedRequests.push(true);
       });
       await context.routeWebSocket('**/*', (socket) => {
         observed.requests.push(socket.url().includes(canaryMarker));
@@ -127,19 +130,19 @@ const test = base.extend<{ mv3: BundleContext }>({
       });
       await context.route('**/*', async (route) => {
         const request = route.request();
+        if (!requestAllowed(request.method(), request.url())) {
+          await route.abort('blockedbyclient');
+          return;
+        }
         const fixture = files.get(request.url());
-        if (request.method() === 'GET' && fixture) {
+        if (fixture) {
           await route.fulfill({
             path: fileURLToPath(new URL(`../fixtures/${fixture.name}`, import.meta.url)),
             contentType: `${fixture.type}; charset=utf-8`,
           });
           return;
         }
-        if (request.method() === 'GET' && extensionAssets.has(request.url())) {
-          await route.continue();
-          return;
-        }
-        await route.abort('blockedbyclient');
+        await route.continue();
       });
       // HTTPS documents are fulfilled by Playwright locally. Everything else stays offline.
       await context.setOffline(true);
@@ -164,7 +167,7 @@ function settingsPage({ context, id }: BundleContext) {
 function checkNoCanary(observed: Observation) {
   expect(observed.logs.includes(true), 'canary in console or uncaught errors').toBe(false);
   expect(observed.requests.includes(true), 'canary in request URL/body/headers or WebSocket URL').toBe(false);
-  expect(observed.unexpectedRequests, 'request outside the exact fixture and extension allowlist').toHaveLength(0);
+  expect(observed.unexpectedRequests, 'request outside the exact GET fixture and extension allowlist').toHaveLength(0);
   expect(observed.workerRequests, 'network attempt in the extension service worker').toBe(0);
   expect(observed.workerBlocks, 'blocked network attempt in the extension service worker').toBe(0);
   expect(observed.monitorErrors, 'extension service worker monitor error').toBe(0);
@@ -228,22 +231,18 @@ for (const provider of providers) {
     const page = await mv3.context.newPage();
     await page.goto(`${origins[provider]}/`);
     await expect(page.getByRole('status', { name: 'Статус проверки ЛовКонф' })).toHaveText(degradedLabel);
-    await page.getByRole('textbox', { name: 'Message' }).fill(canaryDraft);
+    const composer = page.getByRole('textbox', { name: 'Message' });
+    await composer.fill(canaryDraft);
+    expect(await hasCanaryInDom(page, canaryMarker)).toBe(true);
+    expect(await hasCanaryInDom(page, canaryMarker, composer)).toBe(false);
     await page.getByRole('button', { name: 'Send' }).click();
     const locallySubmitted = await readFixtureSubmissions(page);
     expect(locallySubmitted.length === 1 && locallySubmitted[0] === canaryDraft).toBe(true);
     await expect(page.getByRole('dialog')).toHaveCount(0);
-    expect(await hasBrowserStoredCanary(page)).toBe(false);
+    expect(await hasCanaryInDom(page, canaryMarker, composer)).toBe(false);
+    await checkCanaryPageStores(page, canaryMarker);
     checkNoCanary(mv3.observed);
   });
-}
-
-async function hasBrowserStoredCanary(page: Page) {
-  return page.evaluate(async (needle) => {
-    const browserStores = [JSON.stringify(localStorage), JSON.stringify(sessionStorage), document.cookie];
-    browserStores.push(JSON.stringify(await indexedDB.databases()), JSON.stringify(await caches.keys()));
-    return browserStores.some((value) => value.includes(needle));
-  }, canaryMarker);
 }
 
 async function contentContext(mv3: BundleContext) {
@@ -336,8 +335,8 @@ test('installed MV3 audit defaults off, opts in to exact counters, clears and di
   await expect(enabled).not.toBeChecked();
   await expect(blockedRow).toHaveText('Заблокированные попытки00');
 
-  expect(await hasBrowserStoredCanary(page)).toBe(false);
-  expect(await hasBrowserStoredCanary(options)).toBe(false);
+  await checkCanaryPageStores(page, canaryMarker);
+  await checkCanaryPageStores(options, canaryMarker);
   expect(JSON.stringify(await readExtensionStorage(mv3.worker)).includes(canaryMarker)).toBe(false);
   checkNoCanary(mv3.observed);
 });
@@ -381,4 +380,17 @@ test('installed MV3 harness captures and rejects an explicit service worker egre
   expect(mv3.observed.workerBlocks).toBe(1);
   expect(mv3.observed.monitorErrors).toBe(0);
   expect(mv3.observed.requests.includes(true)).toBe(false);
+});
+
+test('installed MV3 harness counts and rejects POST to an allowlisted GET URL', async ({ mv3 }) => {
+  const page = await mv3.context.newPage();
+  await page.goto(`${origins.chatgpt}/`);
+  checkNoCanary(mv3.observed);
+  const responses = await page.evaluate(async () => {
+    const allowed = await fetch('/fixture.js').then((response) => response.ok);
+    const rejected = await fetch('/fixture.js', { method: 'POST' }).then(() => false, () => true);
+    return { allowed, rejected };
+  });
+  expect(responses).toEqual({ allowed: true, rejected: true });
+  expect(mv3.observed.unexpectedRequests).toHaveLength(1);
 });

@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { isolateFixtureContext, readFixtureSubmissions } from '../fixture-harness';
+import { checkCanaryPageStores, hasCanaryInDom } from './canary-observations';
 import { openFixtureGate, providers } from './gate-fixture';
 
 const marker = 'LOVCONF_FIXTURE_A12_PREVIEW_20261203';
@@ -25,8 +26,11 @@ for (const provider of providers) {
     await page.getByRole('button', { name: 'Send' }).click();
     const dialog = page.getByRole('dialog');
     await expect(dialog).toHaveAccessibleName('ЛовКонф предлагает замену');
-    expect((await dialog.textContent())?.includes(marker)).toBe(false);
+    expect(await hasCanaryInDom(page, marker), 'canary in the original composer').toBe(true);
+    expect(await hasCanaryInDom(page, marker, composer), 'canary in DOM outside the original composer').toBe(false);
+    await checkCanaryPageStores(page, marker);
     await dialog.getByRole('button', { name: 'Применить замену' }).click();
+    expect(await hasCanaryInDom(page, marker), 'canary in DOM after MASK').toBe(false);
     expect(await readFixtureSubmissions(page)).toHaveLength(0);
     await composer.press('Enter');
     expect(await readFixtureSubmissions(page)).toEqual(['Contact [EMAIL_1]']);
@@ -35,14 +39,7 @@ for (const provider of providers) {
       { provider, outcome: 'ALLOWED', categories: [] },
     ]);
 
-    const hasCanary = await page.evaluate(async (needle) => {
-      const storage = [
-        JSON.stringify(localStorage), JSON.stringify(sessionStorage), document.cookie,
-        JSON.stringify(await indexedDB.databases()), JSON.stringify(await globalThis.caches?.keys()),
-      ];
-      return storage.some((value) => value?.includes(needle));
-    }, marker);
-    expect(hasCanary).toBe(false);
+    await checkCanaryPageStores(page, marker);
     expect(logs.includes(true)).toBe(false);
     expect(traffic.includes(true)).toBe(false);
     expect(traffic).toHaveLength(baselineRequests);
