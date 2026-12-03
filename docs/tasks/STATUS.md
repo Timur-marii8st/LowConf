@@ -13,7 +13,7 @@
 | A06 | CHANGES_REQUESTED | a06_claude | c10ecb6 | 1b29fb2 | Ревью: инвалидация при временно неоднозначном DOM |
 | A07 | READY | — | c10ecb6 | — | Ожидает свободного исполнителя |
 | A08 | READY | — | c10ecb6 | — | Ожидает свободного исполнителя |
-| A09 | READY | — | c10ecb6 | — | Ожидает свободного исполнителя |
+| A09 | CLAIMED | a09_qa | c10ecb6 | — | `agent/A09-qa`, `/home/timur/lovconf-A09` |
 | A10 | CLAIMED | a10_pipeline | 3a128d2 | — | `agent/A10-pipeline`, `/home/timur/lovconf-A10` |
 | A11 | TODO | — | — | — | — |
 | A12 | TODO | — | — | — | — |
