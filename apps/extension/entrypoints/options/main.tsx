@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { browser } from 'wxt/browser';
 import type { Action, Kind, Policy } from '@lovconf/contracts';
@@ -7,6 +7,13 @@ import type { AuditOutcome } from '../../src/ports';
 import type { SettingsRequest, SettingsState } from '../../src/gate/protocol';
 import { categoryLabels } from '../../src/ui/copy';
 import './styles.css';
+
+// The normal build removes this branch, including the worker and its dependencies.
+const ManualCheck = import.meta.env.LOVCONF_NER_ENABLED === true
+  ? lazy(() => import('../../src/newmean/panel/CheckPanel')
+      .then(({ CheckPanel }) => ({ default: CheckPanel }))
+      .catch(() => ({ default: () => <p role="alert">Ручная проверка недоступна.</p> })))
+  : null;
 
 const kinds = Object.keys(DEFAULT_POLICY.rules) as Kind[];
 const actionLabels: Readonly<Record<Action, string>> = {
@@ -66,6 +73,11 @@ function Settings() {
   return (
     <main>
       <h1>Настройки ЛовКонф</h1>
+      {ManualCheck && (
+        <Suspense fallback={<p>Загрузка панели проверки…</p>}>
+          <ManualCheck />
+        </Suspense>
+      )}
       <p role="status">{busy ? 'Чтение или сохранение настроек…' : notice}</p>
       {!busy && !settings && (
         <button type="button" onClick={() => void update({ type: 'READ_SETTINGS' })}>Прочитать настройки</button>

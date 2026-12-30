@@ -1,0 +1,141 @@
+.check-panel {
+  --accent: light-dark(#204e9f, #adcbff);
+  --paper: light-dark(#fff, #1d2532);
+  --soft: light-dark(#edf3fc, #2b3a51);
+  --line: light-dark(#b6c4d9, #526682);
+  --secondary: light-dark(#43546c, #c0cbdf);
+  --danger: light-dark(#a32a17, #ffae98);
+  color: light-dark(#172033, #f1f5ff);
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+  padding: clamp(1rem, 3vw, 1.5rem);
+  margin-bottom: 1.5rem;
+  overflow-wrap: anywhere;
+}
+
+.check-panel header,
+.check-panel .check-label,
+.check-panel .check-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.check-panel h2 {
+  margin: 0;
+  font-size: 1.25rem;
+}
+
+.check-panel header span {
+  color: var(--accent);
+  background: var(--soft);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  padding: 0.2rem 0.55rem;
+  border-radius: 0.375rem;
+}
+
+.check-panel p,
+.check-panel .check-label span {
+  color: var(--secondary);
+  font-size: 0.9rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.check-panel p {
+  margin: 0.5rem 0 1rem;
+}
+
+.check-panel label,
+.check-panel [data-state='found'] {
+  font-weight: 600;
+}
+
+.check-panel textarea {
+  box-sizing: border-box;
+  width: 100%;
+  display: block;
+  resize: vertical;
+  min-height: 6rem;
+  padding: 0.75rem;
+  margin: 0.375rem 0 0.875rem;
+  color: inherit;
+  background: var(--paper);
+  border: 1px solid var(--secondary);
+  border-radius: 0.5rem;
+  font: inherit;
+}
+
+.check-panel textarea::placeholder {
+  color: var(--secondary);
+}
+
+.check-panel button {
+  background: var(--paper);
+  color: inherit;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  padding: 0.5rem 0.875rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.check-panel .check-primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--paper);
+}
+
+.check-panel button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.check-panel button:enabled:hover {
+  box-shadow: 0 0 0 2px var(--line);
+}
+
+.check-panel :focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+.check-panel [role='status']:not(:empty) {
+  border-top: 1px solid var(--line);
+  margin-top: 1rem;
+  padding-top: 1rem;
+}
+
+.check-panel [data-state='error'],
+.check-panel [data-state='limit'] {
+  color: var(--danger);
+}
+
+.check-panel ul {
+  padding: 0;
+  list-style: none;
+  margin: 0.625rem 0;
+}
+
+.check-panel li {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.5rem;
+  padding: 0.25rem 0;
+}
+
+.check-panel strong {
+  background: var(--soft);
+  color: var(--accent);
+  padding: 0.125rem 0.5rem;
+  border-radius: 0.375rem;
+}
+
+.check-panel li,
+.check-panel p {
+  font-weight: 400;
+}

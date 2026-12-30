@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "build": "wxt build -b chrome --mv3",
+    "build:ner": "node build-ner.mjs",
     "prepare:types": "wxt prepare",
     "typecheck": "pnpm prepare:types && tsc --noEmit",
     "test": "pnpm prepare:types && vitest run --passWithNoTests"

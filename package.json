@@ -12,6 +12,8 @@
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm --filter @lovconf/extension prepare:types && vitest run --passWithNoTests",
     "build": "pnpm -r build",
+    "build:ner": "pnpm --filter @lovconf/extension build:ner",
+    "test:ner": "pnpm exec playwright test --config tests/ner/playwright.config.ts --workers=1",
     "test:e2e": "node tests/e2e/run.mjs",
     "test:corpus": "node tests/evaluation/validate-corpus.ts"
   },
