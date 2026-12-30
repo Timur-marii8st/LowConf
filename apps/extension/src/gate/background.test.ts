@@ -202,3 +202,28 @@ describe('trusted MV3 policy and audit broker', () => {
     expect(rejected.postMessage).not.toHaveBeenCalled();
   });
 });
+
+it('accepts a model window only from a supported top frame at the current revision', async () => {
+  mock.get.mockResolvedValue({ [policyKey]: DEFAULT_POLICY });
+  let resolve!: (tags: number[]) => void;
+  const reply = new Promise<number[]>((done) => { resolve = done; });
+  const infer = vi.fn(() => reply);
+  startBackground(infer);
+  await request({ type: 'READ_SETTINGS' });
+  const input = { type: 'NER_WINDOW', ids: [0, 5, 2], revision: DEFAULT_POLICY.revision };
+  for (const sender of [
+    settingsSender, { ...contentSender, frameId: 1 }, { ...contentSender, id: 'foreign' },
+    { ...contentSender, origin: 'https://other.invalid' },
+    { ...contentSender, url: 'https://other.invalid/', origin: 'https://other.invalid' },
+  ]) expect(await request(input, sender)).toBeUndefined();
+  expect(await request({ ...input, revision: 'old' }, contentSender)).toBeUndefined();
+  expect(await request({ ...input, extra: true }, contentSender)).toBeUndefined();
+  expect(infer).not.toHaveBeenCalled();
+  const result = request(input, contentSender);
+  expect(infer).toHaveBeenCalledOnce();
+  mock.get.mockResolvedValue({});
+  mock.onChanged.addListener.mock.calls[0]?.[0]({ [policyKey]: {} }, 'local');
+  await request({ type: 'READ_SETTINGS' });
+  resolve([0]);
+  expect(await result).toBeNull();
+});

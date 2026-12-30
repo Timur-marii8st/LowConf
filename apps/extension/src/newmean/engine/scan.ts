@@ -4,34 +4,8 @@ import type { Hit, ScanReply } from '../protocol';
 import { bestTags, decodeSpans, makeWindows } from '../vendor/decode.js';
 import { createBuiltinEngine } from '../vendor/engines/builtin.js';
 import { Tokenizer } from '../vendor/tokenizer.js';
-import type { Label } from '../vendor/types.js';
-
-const MAX_HITS = 256;
-const digests = {
-  'model_q4e.onnx': 'a84ba05d2e98e51c6d1a10cc898285862e98c02e1c5604f0a1be0e367e46c6ad',
-  'tokenizer.web.json': '11838f41d00124e43170c8f4e6d025ac5ea301ffee40bc0508b1a412c4fbf11d',
-};
-
-// Classifier row order in pii-medium 1.1.0.
-const labels: Label[] = [
-  'PERSON', 'PERSON_L2', 'EMAIL', 'PHONE', 'ADDRESS', 'ID_NUMBER', 'FINANCIAL',
-  'ORG', 'USERNAME', 'URL', 'URL_L2', 'DATE_OF_BIRTH', 'SECRET',
-];
-const tags = ['O', ...labels.flatMap(label => [`B-${label}`, `I-${label}`])];
-
-async function loadAsset(name: keyof typeof digests): Promise<ArrayBuffer> {
-  const { origin } = self.location;
-  if (!/^chrome-extension:\/\/[a-p]{32}$/.test(origin)) throw new Error();
-  const response = await fetch(`${origin}/newmean/${name}`, {
-    mode: 'same-origin', redirect: 'error', credentials: 'omit', cache: 'no-store',
-  });
-  if (!response.ok) throw new Error();
-  const bytes = await response.arrayBuffer();
-  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
-  const hex = Array.from(digest, byte => byte.toString(16).padStart(2, '0')).join('');
-  if (hex !== digests[name]) throw new Error();
-  return bytes;
-}
+import { isBoundary, labels, loadAsset, MAX_HITS, tags } from './assets';
+import { uniqueWindows } from './windows';
 
 async function predict(text: string) {
   const [weights, vocabulary] = await Promise.all([
@@ -42,7 +16,10 @@ async function predict(text: string) {
   const windows = makeWindows(encoding.ids, tokenizer.bosId, tokenizer.eosId, 256, 64);
   const engine = await createBuiltinEngine(new Uint8Array(weights), tags.length, {});
   try {
-    const logits = await engine.run(windows);
+    const { unique, positions } = uniqueWindows(windows);
+    const blocks = await engine.run(unique);
+    if (blocks.length !== unique.length) throw new Error();
+    const logits = positions.map(i => blocks[i]!);
     // bestTags assumes a complete finite block per window, otherwise it can silently select O.
     if (logits.length !== windows.length || windows.some(({ ids }, i) => {
       const row = logits[i];
@@ -53,12 +30,6 @@ async function predict(text: string) {
   } finally {
     await engine.dispose();
   }
-}
-
-function isBoundary(text: string, offset: number): boolean {
-  // A supplementary code point starting immediately before this offset straddles it.
-  return Number.isInteger(offset) && offset >= 0 && offset <= text.length &&
-    (text.codePointAt(offset - 1) ?? 0) <= 0xffff;
 }
 
 export async function scanLocal(text: unknown): Promise<ScanReply> {

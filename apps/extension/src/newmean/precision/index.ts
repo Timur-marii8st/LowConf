@@ -1,0 +1,95 @@
+import type { Hit } from '../protocol';
+
+const alias = /^\[(?:api_token|api_key|private_key|password|email|phone|inn|passport_ru|internal_host|person|address|secret|фио|телефон)(?:_\d+)?\]$/iu;
+const placeholder = /^(?:\*{3,}|redacted|<redacted>|\[redacted\]|placeholder|changeme|your[ _-](?:password|(?:api[ _-]?)?(?:key|token))(?:[ _-]here)?)$/iu;
+const variable = /^(?:\$\{[a-z_]\w*\}|process\.env\.[a-z_]\w*)$/iu;
+const credential = /(?:парол|секрет|токен|ключ|password|passwd|pwd|token|key|secret|bearer|auth|pin|пин|otp|2fa|смс|sms|код (?:входа|подтверждения|доступа))/iu;
+const personalNumber = /(?:паспорт|снилс|инн|полис|телефон|мобил|карт[аы]|сч[её]т|passport|phone|mobile|bank|account|card|ssn|cvv|cvc)/iu;
+
+// A model span can stop halfway through YOUR_API_KEY_HERE. Check the
+// surrounding token so that an actual value sharing its prefix still warns.
+function isPlaceholder(text: string, start: number, end: number): boolean {
+  if (end - start > 128) return false;
+  const before = text.slice(Math.max(0, start - 128), start).match(/[\p{L}\p{N}_.\-$[{<]*$/u)?.[0] ?? '';
+  const after = text.slice(end, end + 128).match(/^[\p{L}\p{N}_.\-\]}>]*/u)?.[0] ?? '';
+  const token = (before + text.slice(start, end) + after).trim().replace(/\.$/u, '');
+  return alias.test(token) || placeholder.test(token) || variable.test(token) ||
+    (token.startsWith('<') && token.endsWith('>') && placeholder.test(token.slice(1, -1)));
+}
+
+// Treat only ordinary navigation as noise. No DNS resolution or requests.
+function publicLink(value: string): boolean {
+  if (/[\s@%\\]/u.test(value)) return false;
+  const href = /^https?:\/\//iu.test(value) ? value : 'https://' + value;
+  if (!URL.canParse(href)) return false;
+  const url = new URL(href);
+  if (!/\.[a-z]{2,}$/iu.test(url.hostname) ||
+    /\.(?:internal|intranet|corp|local|lan|localhost|home|private)$/iu.test(url.hostname)) return false;
+  if (credential.test(value) || /(?:invite|reset|session|login|sign[-_]?in|private|share)s?(?![a-z])/iu.test(value) ||
+    /\d{7}|[\w-]{24}/u.test(value)) return false;
+  for (const [name, param] of url.searchParams) {
+    if (!/^(?:[a-z]|lang|locale|page|version|ref|from|sort|format|view|limit|offset|tab|mode|theme|utm_(?:source|medium|campaign))$/iu.test(name) ||
+      !/^[\w.-]{1,16}$/u.test(param)) return false;
+  }
+  return !url.hash || /^#[a-z][a-z0-9_-]{0,20}$/iu.test(url.hash);
+}
+
+// Medium can split a checksum into many small SECRET and FINANCIAL spans.
+// Exempt just those fragments inside a labelled digest, never an arbitrary hex key.
+function checksumFragment(text: string, start: number, end: number): boolean {
+  if (end - start > 8) return false;
+  const left = Math.max(0, start - 192);
+  const context = text.slice(left, end + 129);
+  const pattern = /(?<![\p{L}\d_])(?:digest|sha-?(?:1|256|512)|md5|checksum|контрольная сумма|х[эе]ш|commit)[\s:=]{1,12}([a-f0-9]{32}|[a-f0-9]{40}|[a-f0-9]{64}|[a-f0-9]{128})(?!\w)/giu;
+  for (const match of context.matchAll(pattern)) {
+    const stop = left + match.index + match[0].length;
+    if (start >= stop - match[1]!.length && end <= stop &&
+      !credential.test(context.slice(0, match.index))) return true;
+  }
+  return false;
+}
+
+// A counting exercise may look like an ID. Keep nonsequential spaced numbers.
+function isCounting(value: string): boolean {
+  const numbers = value.split(/\s+/u);
+  return numbers.length >= 6 && numbers.every((part, i) =>
+    /^\d{1,3}$/u.test(part) && Number(part) === Number(numbers[0]) + i);
+}
+
+function significant(text: string, hit: Hit): boolean {
+  const { start, end, category } = hit;
+  const value = text.slice(start, end).trim();
+  if (isPlaceholder(text, start, end)) return false;
+
+  const prefix = text.slice(Math.max(0, start - 48), start);
+  if (credential.test(prefix)) return true;
+  if (category === 'URL' || category === 'URL_L2' ||
+    (category === 'SECRET' && /^https?:\/\//iu.test(value))) {
+    // When only a host is tagged, do not lose an adjacent user or query.
+    return prefix.endsWith('@') || /[\w@?&#/=%:]/u.test(text.charAt(end)) || !publicLink(value);
+  }
+  if ((category === 'SECRET' || category === 'FINANCIAL') && checksumFragment(text, start, end)) {
+    return false;
+  }
+
+  if (!/^[\d\s().-]+$/u.test(value) || personalNumber.test(prefix)) return true;
+  const digits = value.replace(/\D/gu, '').length;
+  switch (category) {
+    case 'PHONE':
+      return digits >= 7;
+    case 'ID_NUMBER':
+    case 'FINANCIAL':
+      return digits >= 6 && !isCounting(value);
+    case 'PERSON':
+    case 'PERSON_L2':
+      return digits >= 6;
+    default:
+      return true;
+  }
+}
+
+// The caller evaluates deterministic findings separately. One significant model
+// hit is enough, independent of order and of any overlapping rule hits.
+export function shouldWarn(text: string, hits: readonly Hit[]): boolean {
+  return hits.some(hit => hit.source === 'model' && significant(text, hit));
+}

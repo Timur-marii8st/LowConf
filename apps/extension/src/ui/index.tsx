@@ -24,6 +24,11 @@ function WarningDialog({ model, status, dialogRef, cancelRef, choose }: DialogPr
   const descriptionId = useId();
   const proceedRef = useRef<HTMLButtonElement>(null);
   const { title, description, cancelLabel, proceed } = dialogCopy[model.action];
+  const modelWarning = import.meta.env.LOVCONF_NER_ENABLED === true &&
+    model.action === 'WARN' && model.categories.length === 0;
+  const message = modelWarning
+    ? 'Локальная модель заметила возможные чувствительные данные. Проверьте текст перед подтверждением отправки.'
+    : description;
   const degraded = status === 'DEGRADED';
 
   function handleKeyDown(event: KeyboardEvent<HTMLDialogElement>): void {
@@ -57,7 +62,7 @@ function WarningDialog({ model, status, dialogRef, cancelRef, choose }: DialogPr
       <h2 id={titleId}>{title}</h2>
       <div id={descriptionId}>
         {degraded && <p className="degraded">{statusLabels.DEGRADED}</p>}
-        <p>{model.failureCode ? failureDescriptions[model.failureCode] : description}</p>
+        <p>{model.failureCode ? failureDescriptions[model.failureCode] : message}</p>
       </div>
       {model.categories.length > 0 && (
         <ul aria-label="Категории обнаруженных данных">

@@ -4,6 +4,8 @@ import { createMaskSession } from '@lovconf/sanitizer';
 import type { Adapter, AuditOutcome, AuditSink, DialogModel, GateUI, Snapshot, UserChoice } from '../ports';
 
 const inactivityMs = 30 * 60 * 1000;
+const screenTimeoutMs = 120_000;
+type ScreenResult = 'clean' | 'warn' | 'error';
 type Categories = DialogModel['categories'];
 type GateStatus = Parameters<GateUI['setStatus']>[0];
 
@@ -12,6 +14,7 @@ export interface GateOptions {
   readonly ui: GateUI;
   readonly audit: AuditSink;
   readonly policy?: unknown;
+  readonly screen?: (text: string, signal: AbortSignal, revision: string) => Promise<ScreenResult>;
 }
 
 interface CheckedAttempt {
@@ -20,10 +23,21 @@ interface CheckedAttempt {
   readonly epoch: number;
 }
 
+interface PendingScreen {
+  readonly controller: AbortController;
+  readonly timer: ReturnType<typeof setTimeout>;
+  readonly deadline: number;
+  readonly attempt: CheckedAttempt;
+  readonly action: 'ALLOW' | 'WARN';
+  readonly categories: Categories;
+}
+
 interface Dialog {
   readonly id: symbol;
   readonly categories: Categories;
-  readonly approval?: { readonly action: 'WARN' | 'MASK'; readonly attempt: CheckedAttempt };
+  readonly approval?:
+    | { readonly action: 'WARN'; readonly ruleAction: 'ALLOW' | 'WARN'; readonly attempt: CheckedAttempt }
+    | { readonly action: 'MASK'; readonly attempt: CheckedAttempt };
 }
 
 function categoriesOf({ findings }: Assessment): Categories {
@@ -37,7 +51,7 @@ function checkedPolicy(input: unknown): Policy | undefined {
   return result.ok ? result.value : undefined;
 }
 
-export function startGate({ adapter, ui, audit, policy: initialPolicy }: GateOptions): {
+export function startGate({ adapter, ui, audit, screen, policy: initialPolicy }: GateOptions): {
   setPolicy(input: unknown): void;
   dispose(): void;
 } {
@@ -45,6 +59,7 @@ export function startGate({ adapter, ui, audit, policy: initialPolicy }: GateOpt
   let policy = checkedPolicy(initialPolicy);
   let epoch = 0;
   let dialog: Dialog | undefined;
+  let pending: PendingScreen | undefined;
   let timeout: ReturnType<typeof setTimeout> | undefined;
   let expiresAt: number | undefined;
   // Policy updates and inactivity can revoke approvals without advancing the adapter revision.
@@ -82,7 +97,7 @@ export function startGate({ adapter, ui, audit, policy: initialPolicy }: GateOpt
   }
 
   function refreshStatus(): void {
-    if (refreshing) return;
+    if (refreshing || pending) return;
     refreshing = true;
     try {
       setStatus(ready() && policy ? 'READY' : 'DEGRADED');
@@ -105,6 +120,11 @@ export function startGate({ adapter, ui, audit, policy: initialPolicy }: GateOpt
 
   function invalidate(): void {
     epoch += 1;
+    if (pending) {
+      clearTimeout(pending.timer);
+      pending.controller.abort();
+      pending = undefined;
+    }
     // C4: the adapter's invalidation signal cannot distinguish a text edit from a
     // composer or chat change. Clear the session on any such signal or timeout.
     // The guarded replacement below handles its own synchronous edit and readback.
@@ -236,7 +256,8 @@ export function startGate({ adapter, ui, audit, policy: initialPolicy }: GateOpt
       } else if (approval?.action === 'WARN') {
         const { attempt } = approval;
         const reassessed = evaluate(attempt.snapshot.text, attempt.policy);
-        if (reassessed.decision.action !== 'WARN' || reassessed.policyRevision !== attempt.policy.revision) {
+        if (reassessed.decision.action !== approval.ruleAction ||
+            reassessed.policyRevision !== attempt.policy.revision) {
           failure(reassessed.decision.failureCode ?? 'STALE', categories);
         } else {
           commit(attempt, categories, 'WARN_CONFIRMED');
@@ -248,8 +269,48 @@ export function startGate({ adapter, ui, audit, policy: initialPolicy }: GateOpt
     }
   }
 
+  function finishScreen(controller: AbortController, result: ScreenResult): void {
+    // A cancelled worker can settle after a new attempt has already started.
+    if (pending?.controller !== controller || controller.signal.aborted) return;
+    const { timer, deadline, attempt, action, categories } = pending;
+    pending = undefined;
+    clearTimeout(timer);
+    busy = true;
+    try {
+      // A throttled tab can receive a result before its timeout callback runs.
+      if (Date.now() >= deadline || (result !== 'clean' && result !== 'warn')) {
+        controller.abort();
+        if (epoch === attempt.epoch && !disposed) failure('DETECTOR_ERROR', categories);
+      } else if (action === 'ALLOW' && result === 'clean') {
+        commit(attempt, categories, 'ALLOWED');
+      } else {
+        const verified = verify(attempt);
+        if (!verified.ok) {
+          failure(verified.code, categories);
+          return;
+        }
+        show({ action: 'WARN', categories: action === 'WARN' ? categories : [] },
+          { action: 'WARN', ruleAction: action, attempt });
+      }
+    } finally {
+      busy = false;
+      refreshStatus();
+    }
+  }
+
+  async function runScreen(controller: AbortController): Promise<void> {
+    if (!screen || pending?.controller !== controller) return;
+    let result: ScreenResult;
+    try {
+      result = await screen(pending.attempt.snapshot.text, controller.signal, pending.attempt.policy.revision);
+    } catch {
+      result = 'error';
+    }
+    finishScreen(controller, result);
+  }
+
   function onAttempt(): void {
-    if (!bound || disposed || busy) return;
+    if (!bound || disposed || busy || pending) return;
     expire();
     if (dialog || attemptedThisTurn) return;
     attemptedThisTurn = true;
@@ -281,13 +342,23 @@ export function startGate({ adapter, ui, audit, policy: initialPolicy }: GateOpt
       const { action, failureCode, reason } = assessment.decision;
       if (reason === 'CHECK_FAILED') {
         failure(failureCode ?? 'DETECTOR_ERROR', categories);
-      } else if (action === 'ALLOW') {
-        commit(attempt, categories, 'ALLOWED');
       } else if (action === 'BLOCK') {
         record('BLOCKED', categories);
         show({ action, categories });
-      } else {
+      } else if (action === 'MASK') {
         show({ action, categories }, { action, attempt });
+      } else if (screen) {
+        const controller = new AbortController();
+        pending = {
+          attempt, action, categories, controller,
+          deadline: Date.now() + screenTimeoutMs,
+          timer: setTimeout(() => finishScreen(controller, 'error'), screenTimeoutMs),
+        };
+        void runScreen(controller);
+      } else if (action === 'ALLOW') {
+        commit(attempt, categories, 'ALLOWED');
+      } else {
+        show({ action, categories }, { action, ruleAction: action, attempt });
       }
     } finally {
       busy = false;

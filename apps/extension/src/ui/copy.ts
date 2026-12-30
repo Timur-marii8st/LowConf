@@ -53,7 +53,9 @@ export const dialogCopy: Readonly<Record<DialogModel['action'], DialogCopy>> = {
 };
 
 export const statusLabels: Readonly<Record<Parameters<GateUI['setStatus']>[0], string>> = {
-  READY: 'ЛовКонф готов к проверке',
+  READY: import.meta.env.LOVCONF_NER_ENABLED === true
+    ? 'ЛовКонф · экспериментальная проверка'
+    : 'ЛовКонф готов к проверке',
   CHECKING: 'ЛовКонф проверяет запрос',
   DEGRADED: 'ЛовКонф: проверка отправки недоступна',
 };

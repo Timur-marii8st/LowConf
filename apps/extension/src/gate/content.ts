@@ -3,12 +3,13 @@ import type { ContentScriptContext } from 'wxt/utils/content-script-context';
 import { createAuditSink } from '../audit';
 import type { Adapter } from '../ports';
 import { createUI } from '../ui';
-import { startGate } from './index';
+import { startGate, type GateOptions } from './index';
 import { hasFields, policyPort } from './protocol';
 
-export function startContent(ctx: ContentScriptContext, adapter: Adapter): void {
+export function startContent(ctx: ContentScriptContext, adapter: Adapter, screen?: GateOptions['screen']): void {
   const gate = startGate({
     adapter,
+    ...(screen && { screen }),
     ui: createUI(),
     audit: createAuditSink(async (event) => {
       await browser.runtime.sendMessage({ type: 'AUDIT', event });

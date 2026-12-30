@@ -1,3 +1,4 @@
+// Modified by LovConf: allow per-request normalization cache cleanup.
 // Unigram tokenizer that reproduces the Hugging Face `tokenizers` pipeline of the model (XLM-R vocabulary pruned to 35k pieces):
 // Precompiled (SentencePiece) normalizer -> WhitespaceSplit -> Metaspace("▁", prepend always, split) -> Unigram (Viterbi).
 // Offsets point into the original text, so detected spans can be masked in place.
@@ -259,6 +260,7 @@ export class Tokenizer {
         }
     }
     /** Token ids and original-text offsets, without <s> and </s>. */
+    clearCache() { this.charsmap.cache.clear(); }
     encode(text) {
         const ids = [];
         const offsets = [];

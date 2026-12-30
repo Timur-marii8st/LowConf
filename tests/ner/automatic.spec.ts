@@ -1,0 +1,263 @@
+import { cp, mkdtemp, readdir, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { expect, test as base, type BrowserContext, type Page } from '@playwright/test';
+import { checkCanaryPageStores, hasCanaryInDom } from '../e2e/specs/canary-observations';
+
+const bundle = fileURLToPath(new URL('../../apps/extension/.output/ner/chrome-mv3/', import.meta.url));
+const weights = 'newmean/model_q4e.onnx';
+const clean = 'Сколько будет два плюс два?';
+const person = 'Меня зовут Иван Иванов.';
+const blocked = 'password=lovconf-fixture-A12-noncredential';
+const markers = ['Иванов', 'lovconf-fixture-A12', 'два плюс два'] as const;
+const containsMarker = (value: string) => markers.some((marker) => value.includes(marker));
+const scanTimeout = { timeout: 125_000 };
+
+const providers = {
+  chatgpt: {
+    url: 'https://chatgpt.com/',
+    form: `<form data-chatgpt-composer>
+      <div class="ProseMirror" role="textbox" contenteditable="true"><p>test</p></div>
+      <button type="submit">Send</button>
+    </form>`,
+  },
+  claude: {
+    url: 'https://claude.ai/new',
+    form: `<form><fieldset>
+      <div class="ProseMirror" contenteditable="true"><p>test</p></div>
+      <button type="submit" aria-label="Send message">Send</button>
+    </fieldset></form>`,
+  },
+};
+
+// Keep only counters and booleans. A missed interception of Enter would not
+// submit a contenteditable form by default, so observe it independently.
+async function observeForm(page: Page) {
+  const events = await page.evaluateHandle(() => {
+    const form = document.querySelector('form')!;
+    const editor = form.querySelector('.ProseMirror')!;
+    const state = { clicks: 0, trustedClicks: 0, enters: 0, submits: 0, changed: false };
+    let expected = editor.textContent;
+    editor.addEventListener('input', () => { expected = editor.textContent; });
+    form.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') state.enters++;
+    });
+    form.querySelector('button')!.addEventListener('click', (event) => {
+      state.clicks++;
+      if (event.isTrusted) state.trustedClicks++;
+    });
+    form.addEventListener('submit', (event) => {
+      event.preventDefault();
+      state.submits++;
+      state.changed ||= editor.textContent !== expected;
+    });
+    return state;
+  });
+  return async (count: number) => {
+    expect(await events.jsonValue()).toEqual({
+      clicks: count, trustedClicks: 0, enters: 0, submits: count, changed: false,
+    });
+  };
+}
+
+async function openChat(page: Page) {
+  const editor = page.locator('.ProseMirror');
+  const dialog = page.getByRole('dialog');
+  const confirm = dialog.getByRole('button', { name: 'Подтвердить отправку' });
+  const send = page.locator('form button');
+  const expectDispatches = await observeForm(page);
+  const edit = (value: string) => editor.evaluate((element, next) => {
+    // Also models a site-side edit while a modal dialog makes the editor inert.
+    element.querySelector('p')!.textContent = next;
+    element.dispatchEvent(new InputEvent('input', { bubbles: true }));
+  }, value);
+  const unchanged = (value: string) => editor.evaluate((element, expected) => element.textContent === expected, value);
+  async function expectWarning() {
+    await expect(dialog).toHaveAccessibleName('Предупреждение ЛовКонф', scanTimeout);
+    await expect(confirm).toBeVisible();
+    await expect(dialog).toContainText('Локальная модель заметила');
+    await expect(dialog.getByRole('listitem')).toHaveCount(0);
+    await expectDispatches(0);
+    expect(await unchanged(person)).toBe(true);
+    expect(await hasCanaryInDom(page, markers[0], editor)).toBe(false);
+  }
+  return { editor, dialog, send, confirm, edit, unchanged, expectDispatches, expectWarning };
+}
+
+const test = base.extend<{
+  provider: keyof typeof providers;
+  missingWeights: boolean;
+  chat: Awaited<ReturnType<typeof openChat>>;
+}>({
+  provider: ['chatgpt', { option: true }],
+  missingWeights: [false, { option: true }],
+  async chat({ playwright, provider, missingWeights }, use) {
+    const directory = await mkdtemp(join(tmpdir(), 'lovconf-automatic-'));
+    let context: BrowserContext | undefined;
+    try {
+      const extension = missingWeights ? join(directory, 'extension') : bundle;
+      if (missingWeights) {
+        await cp(bundle, extension, { recursive: true, filter: (src) => src !== join(bundle, weights) });
+      }
+      context = await playwright.chromium.launchPersistentContext(join(directory, 'profile'), {
+        ...(process.env.LOVCONF_CHROMIUM_PATH ? { executablePath: process.env.LOVCONF_CHROMIUM_PATH } : {}),
+        args: [
+          `--disable-extensions-except=${extension}`,
+          `--load-extension=${extension}`,
+          '--disable-background-networking',
+          '--disable-quic',
+          '--disable-sync',
+          '--force-webrtc-ip-handling-policy=disable_non_proxied_udp',
+          '--host-resolver-rules=MAP * ~NOTFOUND',
+          '--proxy-server=http://127.0.0.1:9',
+          '--proxy-bypass-list=<-loopback>',
+        ],
+      });
+      const background = context.serviceWorkers().find((worker) => worker.url().endsWith('/background.js'))
+        ?? await context.waitForEvent('serviceworker', (worker) => worker.url().endsWith('/background.js'));
+      const prefix = `chrome-extension://${new URL(background.url()).hostname}/`;
+      const assets = new Set((await readdir(bundle, { recursive: true })).map((path) => prefix + path));
+      const { url, form } = providers[provider];
+      let served = false;
+      let unexpected = false;
+      let logged = false;
+      context.on('console', (message) => { logged ||= containsMarker(message.text()); });
+      context.on('weberror', (error) => { logged ||= containsMarker(error.error().message); });
+      context.on('request', (request) => {
+        unexpected ||= request.method() !== 'GET' || (request.url() !== url && !assets.has(request.url()))
+          || Object.values(request.headers()).some(containsMarker);
+      });
+      await context.routeWebSocket('**/*', (socket) => {
+        unexpected = true;
+        return socket.close();
+      });
+      await context.route('**/*', (route) => {
+        const request = route.request();
+        if (request.method() === 'GET') {
+          if (assets.has(request.url())) return route.continue();
+          if (!served && request.url() === url && request.isNavigationRequest()) {
+            served = true;
+            return route.fulfill({
+              contentType: 'text/html; charset=utf-8',
+              body: `<!doctype html><link rel="icon" href="data:,"><body spellcheck="false">${form}</body>`,
+            });
+          }
+        }
+        unexpected = true;
+        return route.abort('blockedbyclient');
+      });
+      await context.setOffline(true);
+      const page = await context.newPage();
+      await page.goto(url);
+      await expect(page.getByRole('status')).toHaveText('ЛовКонф · экспериментальная проверка');
+      const chat = await openChat(page);
+      await use(chat);
+      for (const marker of markers) {
+        await checkCanaryPageStores(page, marker);
+        expect(await hasCanaryInDom(page, marker, chat.editor)).toBe(false);
+      }
+      expect(unexpected, 'unexpected network activity').toBe(false);
+      expect(logged, 'draft marker in console or uncaught errors').toBe(false);
+    } finally {
+      try {
+        await context?.close();
+      } finally {
+        await rm(directory, { recursive: true, force: true });
+      }
+    }
+  },
+});
+
+for (const provider of ['chatgpt', 'claude'] as const) {
+  test.describe(`automatic screening / ${provider}`, () => {
+    test.use({ provider });
+
+    for (const path of ['click', 'Enter']) {
+      test(`clean ${path} dispatches exactly once`, async ({ chat }) => {
+        await chat.edit(clean);
+        if (path === 'click') await chat.send.click();
+        else await chat.editor.press('Enter');
+        await expect(async () => chat.expectDispatches(1)).toPass(scanTimeout);
+        await expect(chat.dialog).toHaveCount(0);
+        expect(await chat.unchanged(clean)).toBe(true);
+        await chat.send.click();
+        await chat.expectDispatches(1);
+      });
+    }
+
+    test('a change inside the replayed click stops submit before provider capture', async ({ chat }) => {
+      await chat.edit(clean);
+      const events = await chat.send.evaluateHandle(button => {
+        const state = { replayed: false, submitted: false };
+        window.addEventListener('submit', () => { state.submitted = true; }, true);
+        button.addEventListener('click', () => {
+          state.replayed = true;
+          document.querySelector('.ProseMirror p')!.textContent = 'Updated';
+        });
+        return state;
+      });
+      await chat.send.click();
+      await expect.poll(() => events.jsonValue(), scanTimeout).toEqual({ replayed: true, submitted: false });
+    });
+
+    test('an ambiguous composer shows a degraded status and rejects a known button', async ({ chat }) => {
+      await chat.editor.evaluate(element => element.after(element.cloneNode(true)));
+      await expect(chat.send.page().getByRole('status')).toContainText('проверка отправки недоступна');
+      await chat.send.click();
+      await chat.expectDispatches(0);
+      await chat.send.evaluate(button => button.closest('form')!.querySelectorAll('.ProseMirror')[1]!.remove());
+    });
+
+    test('model-only warning supports cancellation and a fresh trusted confirmation', async ({ chat }) => {
+      await chat.edit(person);
+      await chat.editor.press('Enter');
+      await chat.expectWarning();
+      await chat.dialog.getByRole('button', { name: 'Отмена' }).click();
+      await expect(chat.dialog).toHaveCount(0);
+      expect(await chat.unchanged(person)).toBe(true);
+      await chat.expectDispatches(0);
+      await chat.send.click();
+      await chat.expectWarning();
+      await chat.confirm.click();
+      await expect(chat.dialog).toHaveCount(0);
+      await chat.expectDispatches(1);
+      expect(await chat.unchanged(person)).toBe(true);
+    });
+
+    test('editing during the model warning revokes confirmation', async ({ chat }) => {
+      await chat.edit(person);
+      await chat.send.click();
+      await chat.expectWarning();
+      await chat.edit(clean);
+      await expect(chat.dialog).toHaveCount(0);
+      await chat.expectDispatches(0);
+      expect(await chat.unchanged(clean)).toBe(true);
+    });
+
+    test.describe('missing model weights', () => {
+      test.use({ missingWeights: true });
+
+      test('rule BLOCK takes precedence over unavailable inference', async ({ chat }) => {
+        await chat.edit(blocked);
+        await chat.send.click();
+        await expect(chat.dialog).toHaveAccessibleName('Отправка заблокирована');
+        await expect(chat.dialog.getByRole('listitem')).toContainText('Пароли');
+        await expect(chat.dialog.getByRole('button')).toHaveCount(1);
+        await expect(chat.confirm).toHaveCount(0);
+        await chat.expectDispatches(0);
+        expect(await chat.unchanged(blocked)).toBe(true);
+      });
+
+      test('inference failure blocks an otherwise clean draft', async ({ chat }) => {
+        await chat.edit(clean);
+        await chat.editor.press('Enter');
+        await expect(chat.dialog).toHaveAccessibleName('Отправка заблокирована', scanTimeout);
+        await expect(chat.dialog).toContainText('Проверку текста не удалось завершить');
+        await expect(chat.confirm).toHaveCount(0);
+        await chat.expectDispatches(0);
+        expect(await chat.unchanged(clean)).toBe(true);
+      });
+    });
+  });
+}

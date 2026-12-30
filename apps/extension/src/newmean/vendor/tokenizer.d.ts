@@ -1,3 +1,4 @@
+// Modified by LovConf: allow per-request normalization cache cleanup.
 export interface WebTokenizerFile {
     format: 1;
     type: "unigram";
@@ -39,5 +40,6 @@ export declare class Tokenizer {
     private preTokenize;
     private viterbi;
     /** Token ids and original-text offsets, without <s> and </s>. */
+    clearCache(): void;
     encode(text: string): Encoding;
 }

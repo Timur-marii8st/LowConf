@@ -28,7 +28,7 @@ interface Suspension {
   readonly resolve: (acknowledged: boolean) => void;
 }
 
-export function startBackground(): void {
+export function startBackground(infer?: (ids: unknown) => Promise<number[]>): void {
   const audit = getLocalAuditController();
   const trustedStorage = Promise.resolve()
     .then(() => browser.storage.local.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' }))
@@ -135,6 +135,16 @@ export function startBackground(): void {
 
   browser.runtime.onMessage.addListener((input: unknown, sender, respond) => {
     if (sender.id !== browser.runtime.id) return;
+    if (infer &&
+        hasFields(input, 'type', 'ids', 'revision') && input.type === 'NER_WINDOW') {
+      if (!contentProvider(sender) || !currentPolicy || suspension || input.revision !== currentPolicy.revision) return;
+      const policy = currentPolicy;
+      void infer(input.ids).then(
+        result => respond(!suspension && currentPolicy === policy ? result : null),
+        () => respond(null),
+      );
+      return true;
+    }
     if (hasFields(input, 'type', 'event') && input.type === 'AUDIT') {
       const provider = contentProvider(sender);
       const event = parseAuditEvent(input.event);
