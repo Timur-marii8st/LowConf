@@ -1,5 +1,8 @@
 import { defineConfig } from '@playwright/test';
 
+// Avoid attaching DOM snapshots to failures in the synthetic browser suite.
+process.env.PLAYWRIGHT_NO_COPY_PROMPT = '1';
+
 const executablePath = process.env.LOVCONF_CHROMIUM_PATH;
 
 export default defineConfig({

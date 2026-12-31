@@ -1,3 +1,4 @@
+import { extensionOptions, extensionWorker } from '../../extension-browser';
 import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -82,28 +83,14 @@ const test = base.extend<{ mv3: BundleContext }>({
     const profile = await mkdtemp(join(tmpdir(), 'lovconf-a12-'));
     let context: BrowserContext | undefined;
     try {
-      context = await playwright.chromium.launchPersistentContext(profile, {
-        ...(process.env.LOVCONF_CHROMIUM_PATH ? { executablePath: process.env.LOVCONF_CHROMIUM_PATH } : {}),
-        args: [
-          `--disable-extensions-except=${bundlePath}`,
-          `--load-extension=${bundlePath}`,
-          '--disable-background-networking',
-          '--disable-quic',
-          '--disable-sync',
-          '--force-webrtc-ip-handling-policy=disable_non_proxied_udp',
-          '--host-resolver-rules=MAP * ~NOTFOUND',
-          '--proxy-server=http://127.0.0.1:9',
-          '--proxy-bypass-list=<-loopback>',
-        ],
-      });
+      context = await playwright.chromium.launchPersistentContext(profile, extensionOptions(bundlePath));
       const observed: Observation = {
         logs: [], requests: [], unexpectedRequests: [], workerRequests: 0, workerBlocks: 0, monitorErrors: 0,
       };
       const rememberLog = (value: string) => observed.logs.push(value.includes(canaryMarker));
       context.on('console', (message) => rememberLog(message.text()));
       context.on('weberror', (error) => rememberLog(error.error().message));
-      const worker = context.serviceWorkers().find((worker) => worker.url().endsWith('/background.js'))
-        ?? await context.waitForEvent('serviceworker', (worker) => worker.url().endsWith('/background.js'));
+      const worker = await extensionWorker(context);
       await observeExtensionWorker(context, worker, observed);
       const activeContext = context;
       activeContext.on('serviceworker', (replacement) => {

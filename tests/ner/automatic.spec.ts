@@ -1,3 +1,4 @@
+import { extensionOptions, extensionWorker } from '../extension-browser';
 import { cp, mkdtemp, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -100,22 +101,8 @@ const test = base.extend<{
       if (missingWeights) {
         await cp(bundle, extension, { recursive: true, filter: (src) => src !== join(bundle, weights) });
       }
-      context = await playwright.chromium.launchPersistentContext(join(directory, 'profile'), {
-        ...(process.env.LOVCONF_CHROMIUM_PATH ? { executablePath: process.env.LOVCONF_CHROMIUM_PATH } : {}),
-        args: [
-          `--disable-extensions-except=${extension}`,
-          `--load-extension=${extension}`,
-          '--disable-background-networking',
-          '--disable-quic',
-          '--disable-sync',
-          '--force-webrtc-ip-handling-policy=disable_non_proxied_udp',
-          '--host-resolver-rules=MAP * ~NOTFOUND',
-          '--proxy-server=http://127.0.0.1:9',
-          '--proxy-bypass-list=<-loopback>',
-        ],
-      });
-      const background = context.serviceWorkers().find((worker) => worker.url().endsWith('/background.js'))
-        ?? await context.waitForEvent('serviceworker', (worker) => worker.url().endsWith('/background.js'));
+      context = await playwright.chromium.launchPersistentContext(join(directory, 'profile'), extensionOptions(extension));
+      const background = await extensionWorker(context);
       const prefix = `chrome-extension://${new URL(background.url()).hostname}/`;
       const assets = new Set((await readdir(bundle, { recursive: true })).map((path) => prefix + path));
       const { url, form } = providers[provider];
