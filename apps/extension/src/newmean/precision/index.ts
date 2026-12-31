@@ -56,6 +56,36 @@ function isCounting(value: string): boolean {
     /^\d{1,3}$/u.test(part) && Number(part) === Number(numbers[0]) + i);
 }
 
+// A technical label can be a disguise. Also check explanations following
+// the value (e.g. a parenthetical note), not just the adjacent field name.
+const sensitiveLabel = /(?:pass[ _-]?(?:code|phrase)|document[ _-]?(?:number|id|no\b)|документ(?:а|ов|ы|е)?(?![\p{L}])|код[а-яё]*\s+(?:доступа|входа|подтверждения))/iu;
+const privateNetwork = /(?:внутренн|корпоративн|приватн|локальн|интранет|internal|intranet|private|corporate|vpn)/iu;
+
+function sensitiveContext(text: string, { start, end, category }: Hit): boolean {
+  const context = text.slice(Math.max(0, start - 128), end + 128);
+  return credential.test(context) || personalNumber.test(context) || sensitiveLabel.test(context) ||
+    (category !== 'ID_NUMBER' && privateNetwork.test(context));
+}
+
+// Match the whole labelled field. Never drop an arbitrary dotted number,
+// a valid IPv4 address, or a numeric prefix of a longer identifier.
+function technicalField(prefix: string, value: string, suffix: string): boolean {
+  if (value.length > 32 || !/^(?:$|[\s,;)\]]|\.(?:\s|$))/u.test(suffix)) return false;
+  if (/(?:^|\s)(?:version|версия(?: по| приложения)?|chrome|chromium|firefox|node\.js|python|nginx)\s*[:=]?\s*v?$/iu.test(prefix) &&
+      /^\d{1,5}(?:\.\d{1,5}){2,3}$/u.test(value)) {
+    const parts = value.split('.');
+    return parts.length === 3 || parts.some(part => Number(part) > 255);
+  }
+  if (/(?:^|\s)(?:unix[ _-]?)?timestamp\s*[:=]\s*$/iu.test(prefix)) {
+    return /^1\d{9}(?:\d{3})?$/u.test(value);
+  }
+  if (/(?:^|\s)content-length:\s*$/iu.test(prefix)) return /^\d{1,10}$/u.test(value);
+  if (/(?:^|\s)(?:ram|озу)\s*[:=]\s*$/iu.test(prefix)) {
+    return /^\d{1,6}\s*(?:[kmgt]i?b|[кмгт]б)$/iu.test(value);
+  }
+  return prefix.endsWith('.') && /^(?:[jt]sx?|py|go|rs|java|cpp):\d{1,6}:\d{1,4}$/iu.test(value);
+}
+
 function significant(text: string, hit: Hit): boolean {
   const { start, end, category } = hit;
   const value = text.slice(start, end).trim();
@@ -63,10 +93,21 @@ function significant(text: string, hit: Hit): boolean {
 
   const prefix = text.slice(Math.max(0, start - 48), start);
   if (credential.test(prefix)) return true;
+  if (category === 'ID_NUMBER' && technicalField(prefix, value, text.slice(end, end + 2))) {
+    return sensitiveContext(text, hit);
+  }
   if (category === 'URL' || category === 'URL_L2' ||
     (category === 'SECRET' && /^https?:\/\//iu.test(value))) {
+    if (sensitiveContext(text, hit)) return true;
     // When only a host is tagged, do not lose an adjacent user or query.
-    return prefix.endsWith('@') || /[\w@?&#/=%:]/u.test(text.charAt(end)) || !publicLink(value);
+    if (prefix.endsWith('@') || /[\w@?&#/=%:]/u.test(text.charAt(end))) return true;
+    // The model sometimes merges two bare domains into one URL span.
+    const pair = /^([a-z0-9.-]+) (?:and|и) ([a-z0-9.-]+)$/iu.exec(value);
+    if (pair && /(?:^|[\s(])$/u.test(prefix) &&
+        /^(?:$|[\s,;)!]|\.(?:\s|$))/u.test(text.slice(end, end + 2))) {
+      return !publicLink(pair[1]!) || !publicLink(pair[2]!);
+    }
+    return !publicLink(value);
   }
   if ((category === 'SECRET' || category === 'FINANCIAL') && checksumFragment(text, start, end)) {
     return false;

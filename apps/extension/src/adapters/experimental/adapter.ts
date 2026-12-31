@@ -1,7 +1,8 @@
 import type { ProviderId, Result } from '@lovconf/contracts';
 import type { Adapter, Snapshot } from '../../ports';
 import {
-  type Controls, controlsFor, isStopButton, plainText, profiles, sameControls, touched, writeText,
+  type Controls, discover, isElement, isHtmlTag, isStopButton, needsRefresh, plainText, profiles,
+  sameControls, touched, writeText,
 } from './profile';
 
 const unavailable = { ok: false, code: 'ADAPTER_UNAVAILABLE' } as const;
@@ -9,6 +10,11 @@ const stale = { ok: false, code: 'STALE' } as const;
 const commitFailed = { ok: false, code: 'COMMIT_FAILED' } as const;
 const maskError = { ok: false, code: 'MASK_ERROR' } as const;
 const paths = ['click', 'keydown', 'submit'];
+
+// Recognize foreign keyboard events for cancellation. Only trusted() authorizes an attempt.
+function isKeydown(event: Event): event is KeyboardEvent {
+  return event.type === 'keydown' && 'key' in event;
+}
 
 function stop(event: Event): void {
   event.preventDefault();
@@ -33,13 +39,15 @@ export function createDomAdapter(provider: ProviderId, trusted: (event: Event) =
     invalidate: () => void;
     dispose: () => void;
     failed: boolean;
+    discovery: ReturnType<typeof discover> | undefined;
   } | undefined;
 
   function synchronize(force = false, delivered: MutationRecord[] = []): Result<Snapshot> {
     const active = session;
     if (!active) return unavailable;
     const records = delivered.concat(active.observer.takeRecords());
-    let current = active.failed ? undefined : controlsFor(profile);
+    active.discovery = discover(profile);
+    let current = active.failed ? undefined : active.discovery.current;
     const text = current && plainText(current.composer);
     if (text === undefined) current = undefined;
     if (composing && !composing.isConnected) composing = undefined;
@@ -64,17 +72,17 @@ export function createDomAdapter(provider: ProviderId, trusted: (event: Event) =
   // not turn a previously known path into permission to send.
   function targetOf(event: Event): Element | null {
     const target = event.target;
-    if (!(target instanceof Element)) return null;
+    if (!isElement(target)) return null;
     if (event.type === 'click') {
       const button = target.closest(profile.send);
       return button && !isStopButton(button) ? button : null;
     }
     if (event.type === 'submit') {
-      if (!(target instanceof HTMLFormElement)) return null;
+      if (!isHtmlTag(target, 'form')) return null;
       if (provider === 'chatgpt' && target.matches('[data-chatgpt-composer]')) return target;
       return target.querySelector(profile.composer) || target.querySelector(profile.send) ? target : null;
     }
-    if (!(event instanceof KeyboardEvent) || event.key !== 'Enter' || event.shiftKey ||
+    if (!isKeydown(event) || event.key !== 'Enter' || event.shiftKey ||
         event.isComposing || event.keyCode === 229) return null;
     const editor = target.closest(profile.composer);
     return composing === editor ? null : editor;
@@ -84,8 +92,14 @@ export function createDomAdapter(provider: ProviderId, trusted: (event: Event) =
     session?.dispose();
     const listeners = new AbortController();
     const options = { capture: true, signal: listeners.signal };
-    const observer = new MutationObserver(records => synchronize(false, records));
-    const active = { listeners, observer, invalidate, dispose, failed: false };
+    const observer = new MutationObserver(records => {
+      if (session !== active) return;
+      if (!active.discovery || document.URL !== route || (composing && !composing.isConnected) ||
+          needsRefresh(profile, active.discovery, records)) synchronize(false, records);
+    });
+    const active: NonNullable<typeof session> = {
+      listeners, observer, invalidate, dispose, failed: false, discovery: undefined,
+    };
     let pending: { timer: number; revision: number } | undefined;
 
     function dispose(): void {
@@ -95,6 +109,7 @@ export function createDomAdapter(provider: ProviderId, trusted: (event: Event) =
       // Keep the original capture order until click() returns.
       if (replay?.owner !== listeners) listeners.abort();
       observer.disconnect();
+      active.discovery = undefined;
       if (pending) window.clearTimeout(pending.timer);
       composing = controls = attempt = undefined;
       route = '';
@@ -122,8 +137,9 @@ export function createDomAdapter(provider: ProviderId, trusted: (event: Event) =
       stop(event);
       if (!event.defaultPrevented) active.failed = true;
       if (!synchronize().ok || !controls || active !== session || !trusted(event)) return;
-      if (event instanceof KeyboardEvent && event.repeat) return;
-      if (event instanceof SubmitEvent && event.submitter && event.submitter !== controls.send) return;
+      if (isKeydown(event) && event.repeat) return;
+      if (event.type === 'submit' && (!('submitter' in event) ||
+          (event.submitter !== null && event.submitter !== controls.send))) return;
       if (target !== controls.composer && target !== controls.send && target !== controls.form) return;
       if (pending) {
         if (pending.revision === revision) return;
@@ -141,7 +157,7 @@ export function createDomAdapter(provider: ProviderId, trusted: (event: Event) =
     }
 
     function edit(event: Event): void {
-      if (session !== active || !(event.target instanceof Element)) return;
+      if (session !== active || !isElement(event.target)) return;
       const editor = event.target.closest(profile.composer);
       if (!editor) return;
       if (event.type === 'compositionstart') composing = editor;
@@ -167,7 +183,8 @@ export function createDomAdapter(provider: ProviderId, trusted: (event: Event) =
         ],
       });
       route = document.URL;
-      controls = controlsFor(profile);
+      active.discovery = discover(profile);
+      controls = active.discovery.current;
       if (controls && plainText(controls.composer) === undefined) controls = undefined;
       revision++;
       return dispose;
@@ -214,7 +231,7 @@ export function createDomAdapter(provider: ProviderId, trusted: (event: Event) =
 
     function guard(event: Event): void {
       const click = event.type === 'click' && event.target === send && !event.isTrusted && !clicked;
-      const activation = event instanceof SubmitEvent && event.submitter === send;
+      const activation = event.type === 'submit' && 'submitter' in event && event.submitter === send;
       const submit = activation && event.isTrusted && event.target === form && clicked && !submitted;
       if (!click && !activation && !(event.type === 'submit' && event.target === form) && !targetOf(event)) return;
       let allowed = false;

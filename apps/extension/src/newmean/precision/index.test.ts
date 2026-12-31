@@ -78,3 +78,69 @@ it('distinguishes plain links from internal hosts, credentials and partial URL h
     expect(shouldWarn(partial, [model(partial, category, 'https://example.org')])).toBe(true);
   }
 });
+
+it('only ignores complete technical fields classified as IDs', () => {
+  for (const [prefix, value] of [
+    ['Chrome version ', '123.0.6312.86'],
+    ['Версия приложения: ', '10.12.1234.99'],
+    ['timestamp: ', '1712345678901'],
+    ['Content-Length: ', '12345678'],
+    ['ОЗУ: ', '16384 МБ'],
+    ['Ошибка в app.', 'js:1234:56'],
+  ] as const) {
+    const text = prefix + value;
+    expect(shouldWarn(text, [model(text, 'ID_NUMBER', value)])).toBe(false);
+    expect(shouldWarn(text, [model(text, 'SECRET', value)])).toBe(true);
+    const guarded = 'Пароль: ' + text;
+    expect(shouldWarn(guarded, [model(guarded, 'ID_NUMBER', value)])).toBe(true);
+    const partial = text + '-abc';
+    expect(shouldWarn(partial, [model(partial, 'ID_NUMBER', value)])).toBe(true);
+  }
+  for (const [text, value] of [
+    ['version 192.168.10.11', '192.168.10.11'],
+    ['Паспорт: timestamp: 1712345678', '1712345678'],
+    ['Customer ID: 12345678', '12345678'],
+    ['timestamp: 17123456789', '17123456789'],
+  ] as const) {
+    expect(shouldWarn(text, [model(text, 'ID_NUMBER', value)])).toBe(true);
+  }
+});
+
+it('requires both merged domains to be plain public links', () => {
+  for (const pair of ['example.com and example.org', 'example.com и example.org']) {
+    expect(shouldWarn(pair, [model(pair, 'URL_L2')])).toBe(false);
+    for (const suffix of ['?token=123', '.internal', '/private']) {
+      const partial = pair + suffix;
+      expect(shouldWarn(partial, [model(partial, 'URL_L2', pair)])).toBe(true);
+    }
+  }
+  for (const pair of ['example.com и db.internal', 'db.local and example.org']) {
+    expect(shouldWarn(pair, [model(pair, 'URL_L2')])).toBe(true);
+  }
+});
+
+it('retains explicit sensitivity labels on either side of technical fields', () => {
+  for (const [field, value] of [
+    ['Timestamp: ', '1712345678'],
+    ['Content-Length: ', '1234567890'],
+  ] as const) {
+    for (const label of [
+      'пароль', 'номер паспорта', 'Мой номер документа в поле', 'код доступа', 'телефон',
+      'password', 'passcode', 'document number', 'passport number',
+    ]) {
+      for (const text of [label + ' ' + field + value, field + value + ' (' + label + ')']) {
+        expect(shouldWarn(text, [model(text, 'ID_NUMBER', value)])).toBe(true);
+      }
+    }
+  }
+});
+
+it('keeps internal host labels before or after a merged pair of domains', () => {
+  for (const pair of ['stage.test и build.test', 'wiki.example.org and vpn.example.org', 'wiki.example.org и help.example.org']) {
+    for (const label of ['Внутренние домены', 'Internal hosts', 'private network']) {
+      for (const text of [label + ': ' + pair, pair + ' — ' + label]) {
+        expect(shouldWarn(text, [model(text, 'URL_L2', pair)])).toBe(true);
+      }
+    }
+  }
+});

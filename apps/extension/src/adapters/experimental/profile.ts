@@ -32,9 +32,15 @@ export function isStopButton(element: Element): boolean {
   return element.matches('[data-testid="stop-button"], [aria-label^="Stop" i]');
 }
 
-export function controlsFor(profile: Profile): Controls | undefined {
+export function discover(profile: Profile) {
   const editors = document.querySelectorAll<HTMLElement>(profile.composer);
   const buttons = document.querySelectorAll<HTMLButtonElement>(profile.send);
+  return { editors, buttons, current: controlsFor(profile, editors, buttons) };
+}
+
+function controlsFor(
+  profile: Profile, editors: NodeListOf<HTMLElement>, buttons: NodeListOf<HTMLButtonElement>,
+): Controls | undefined {
   const [composer] = editors;
   const [send] = buttons;
   if (!composer || !send || editors.length !== 1 || buttons.length !== 1) return;
@@ -52,6 +58,51 @@ export function sameControls(a?: Controls, b?: Controls): boolean {
     a?.container === b?.container && a?.form === b?.form;
 }
 
+// Adopted elements retain their source frame's prototype.
+export function isElement(node: EventTarget | null): node is Element {
+  return node !== null && 'nodeType' in node && node.nodeType === Node.ELEMENT_NODE;
+}
+
+export function isHtmlTag(node: Node | null, tag: string): node is HTMLElement {
+  return isElement(node) && node.namespaceURI === 'http://www.w3.org/1999/xhtml' && node.localName === tag;
+}
+
+function isText(node: Node): node is Text {
+  return node.nodeType === Node.TEXT_NODE;
+}
+
+// Only the observer uses this shortcut. Every action performs a fresh document search.
+// Keep all matches, including unavailable and duplicate controls, so recovery is observable.
+export function needsRefresh(
+  profile: Profile, previous: ReturnType<typeof discover>, records: readonly MutationRecord[],
+): boolean {
+  const { editors, buttons, current } = previous;
+  if (current && touched(records, current)) return true;
+  for (const editor of editors) {
+    if (editor.getRootNode() !== document || !editor.matches(profile.composer)) return true;
+  }
+  for (const button of buttons) {
+    if (button.getRootNode() !== document || !button.matches(profile.send)) return true;
+  }
+
+  const selector = profile.composer + ', ' + profile.send;
+  for (const record of records) {
+    const target = record.target;
+    if (record.type === 'attributes' && isElement(target)) {
+      // The only attribute used by a profile on an ancestor of a candidate.
+      if (record.attributeName === 'data-chatgpt-composer' && target.querySelector(selector)) return true;
+      if (target !== current?.composer && target !== current?.send && target.matches(selector)) return true;
+    }
+    for (const node of record.addedNodes) {
+      if (isElement(node) && (node.matches(selector) || node.querySelector(selector))) return true;
+    }
+  }
+
+  // CSS, disabled fieldsets and form ownership can change indirectly, even when
+  // a mutation occurred outside the controls and their ancestors.
+  return !sameControls(current, controlsFor(profile, editors, buttons));
+}
+
 // A node can be edited and restored before a single MutationObserver callback.
 export function touched(records: readonly MutationRecord[], controls: Controls): boolean {
   const { composer, send } = controls;
@@ -60,11 +111,14 @@ export function touched(records: readonly MutationRecord[], controls: Controls):
       // ProseMirror toggles focus classes when a warning takes focus. controlsFor
       // already checks visibility and selector membership after those mutations.
       if (record.attributeName === 'style') return false;
-      if (record.attributeName === 'class') return record.target instanceof HTMLBRElement && composer.contains(record.target);
+      if (record.attributeName === 'class') return isHtmlTag(record.target, 'br') && composer.contains(record.target);
       return record.target.contains(composer) || record.target.contains(send) || composer.contains(record.target);
     }
     if (composer.contains(record.target)) return true;
-    return [...record.removedNodes].some(node => node.contains(composer) || node.contains(send));
+    for (const node of record.removedNodes) {
+      if (node.contains(composer) || node.contains(send)) return true;
+    }
+    return false;
   });
 }
 
@@ -73,8 +127,8 @@ export function touched(records: readonly MutationRecord[], controls: Controls):
 function lineText(element: Element): string | undefined {
   let text = '';
   for (const child of element.childNodes) {
-    if (child instanceof Text) text += child.data;
-    else if (child instanceof HTMLBRElement) {
+    if (isText(child)) text += child.data;
+    else if (isHtmlTag(child, 'br')) {
       if (child !== element.lastChild || (child.previousSibling && !child.classList.contains('ProseMirror-trailingBreak'))) {
         text += '\n';
       }
@@ -84,10 +138,10 @@ function lineText(element: Element): string | undefined {
 }
 
 export function plainText(composer: HTMLElement): string | undefined {
-  if (!(composer.firstChild instanceof HTMLParagraphElement)) return lineText(composer);
+  if (!isHtmlTag(composer.firstChild, 'p')) return lineText(composer);
   const lines: string[] = [];
   for (const child of composer.childNodes) {
-    if (!(child instanceof HTMLParagraphElement) || child.hasAttribute('contenteditable')) return;
+    if (!isHtmlTag(child, 'p') || child.hasAttribute('contenteditable')) return;
     const line = lineText(child);
     if (line === undefined) return;
     lines.push(line);

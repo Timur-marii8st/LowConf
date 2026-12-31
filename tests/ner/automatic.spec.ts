@@ -212,6 +212,57 @@ for (const provider of ['chatgpt', 'claude'] as const) {
       expect(await chat.unchanged(person)).toBe(true);
     });
 
+    test('streamed response updates preserve a warning but navigation revokes it', async ({ chat }) => {
+      await chat.edit(person);
+      await chat.send.click();
+      await chat.expectWarning();
+      const page = chat.editor.page();
+      await page.evaluate(async () => {
+        const response = document.body.appendChild(document.createElement('article'));
+        const token = response.appendChild(document.createTextNode(''));
+        for (let i = 0; i < 100; i++) {
+          token.appendData('.');
+          await Promise.resolve();
+        }
+      });
+      await chat.expectWarning();
+      await page.evaluate(() => history.pushState(null, '', '/synthetic-next'));
+      await expect(chat.dialog).toHaveCount(0);
+      await chat.expectDispatches(0);
+      await chat.edit(clean);
+      await chat.editor.press('Enter');
+      await expect(async () => chat.expectDispatches(1)).toPass(scanTimeout);
+    });
+
+    test('replacing the editor during a warning cancels even identical text', async ({ chat }) => {
+      await chat.edit(person);
+      await chat.editor.press('Enter');
+      await chat.expectWarning();
+      await chat.editor.evaluate(element => element.replaceWith(element.cloneNode(true)));
+      await expect(chat.dialog).toHaveCount(0);
+      await chat.expectDispatches(0);
+      expect(await chat.unchanged(person)).toBe(true);
+    });
+
+    test('a temporary send button adopted from a frame invalidates a pending warning', async ({ chat }) => {
+      await chat.edit(person);
+      await chat.send.click();
+      await chat.expectWarning();
+      await chat.send.evaluate(async button => {
+        const frame = document.body.appendChild(document.createElement('iframe'));
+        const duplicate = frame.contentDocument!.createElement('button');
+        duplicate.type = 'submit';
+        duplicate.setAttribute('aria-label', 'Send message');
+        button.after(duplicate);
+        await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+        duplicate.remove();
+        frame.remove();
+      });
+      await expect(chat.dialog).toHaveCount(0);
+      await expect(chat.send.page().getByRole('status')).toContainText('экспериментальная проверка');
+      await chat.expectDispatches(0);
+    });
+
     test('editing during the model warning revokes confirmation', async ({ chat }) => {
       await chat.edit(person);
       await chat.send.click();

@@ -60,8 +60,15 @@
 
 | ID | Владелец | Зависимости | Зона записи | Статус |
 |---|---|---|---|---|
-| Q01 | sample | M00 | tests/evaluation/holdout/ | CLAIMED |
-| Q02 | filter | M03 | apps/extension/src/newmean/precision/ | CLAIMED |
-| Q03 | performance | M01 | apps/extension/src/adapters/experimental/ | CLAIMED |
-| Q00 | coordinator | M00, интеграция Q01–03 | CI, документация, checks, отчёты и интеграция | CLAIMED |
-| Q04 | review | Q01–03 | независимая проверка без записи | TODO |
+| Q01 | sample | M00 | tests/evaluation/holdout/ | MERGED c9d7836 |
+| Q02 | filter | M03 | apps/extension/src/newmean/precision/ | MERGED caf2bfe, f19140a |
+| Q03 | performance | M01 | apps/extension/src/adapters/experimental/ | MERGED 4bc4323, d5c26f3, 6f7ab27 |
+| Q00 | coordinator | M00, интеграция Q01–03 | CI, документация, тесты и интеграция | MERGED 7c28ebd, b773a3e, 7bca841, ea7774b |
+| Q04 | review_q | Q01, Q03 и запуск Chromium | ревью без записи | REVIEW db28b63 |
+| Q05 | review_filter | Q02 | ревью без записи | REVIEW caf2bfe |
+
+Локальные SHA относятся к веткам worktree. В GitHub изменения объединены по деревьям. [Предыдущие таймауты MV3](https://github.com/Timur-marii8st/LowConf/actions/runs/52826969788) устранены выбором полного Chromium для расширений. [Проверка GitHub Actions на 4f8ed0f](https://github.com/Timur-marii8st/LowConf/actions/runs/52949588925) прошла, включая обычный и экспериментальный наборы.
+
+После независимых ревью восстановлена инвалидация разрешений при переносе элементов из iframe, добавлены проверки контекста с обеих сторон технических значений и внутренних ссылок. [Отчёт Q](../../tests/evaluation/reports/Q.md) содержит результаты на новой независимой выборке и счётчики работы наблюдателя. Следующий приоритет — пропуски конфиденциальных сведений о компаниях и ссылок с закрытым доступом на новых независимых примерах. Пилот по-прежнему заблокирован до проверки живых редакторов и времени передачи черновиков.
+
+Локально на интеграции ea7774b прошли lint, typecheck, проверка типов браузерных тестов, 425 тестов Vitest, валидация корпуса и обе сборки. В Chromium прошли 63 штатных и 26 экспериментальных сценариев. Тестовые страницы работали с заблокированной внешней сетью.
