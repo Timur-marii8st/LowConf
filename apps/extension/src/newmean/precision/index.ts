@@ -18,7 +18,7 @@ function isPlaceholder(text: string, start: number, end: number): boolean {
 }
 
 // Treat only ordinary navigation as noise. No DNS resolution or requests.
-function publicLink(value: string): boolean {
+function publicLink(value: string, allowDocumentAnchor = false): boolean {
   if (/[\s@%\\]/u.test(value)) return false;
   const href = /^https?:\/\//iu.test(value) ? value : 'https://' + value;
   if (!URL.canParse(href)) return false;
@@ -31,6 +31,10 @@ function publicLink(value: string): boolean {
     if (!/^(?:[a-z]|lang|locale|page|version|ref|from|sort|format|view|limit|offset|tab|mode|theme|utm_(?:source|medium|campaign))$/iu.test(name) ||
       !/^[\w.-]{1,16}$/u.test(param)) return false;
   }
+  // Dotted anchors are common in standards and language references.
+  if (allowDocumentAnchor && /^#section-\d{1,3}(?:\.\d{1,3}){1,4}$/u.test(url.hash) &&
+    /^(?:www\.rfc-editor\.org|datatracker\.ietf\.org)$/u.test(url.hostname)) return true;
+  if (allowDocumentAnchor && url.hostname === 'docs.python.org' && /^#[a-z_]{1,12}\.[a-z_]{1,12}$/u.test(url.hash)) return true;
   return !url.hash || /^#[a-z][a-z0-9_-]{0,20}$/iu.test(url.hash);
 }
 
@@ -86,6 +90,37 @@ function technicalField(prefix: string, value: string, suffix: string): boolean 
   return prefix.endsWith('.') && /^(?:[jt]sx?|py|go|rs|java|cpp):\d{1,6}:\d{1,4}$/iu.test(value);
 }
 
+// Medium sometimes tags only the tail of a token. Require the complete
+// surrounding expression, bounded on both sides, before ignoring that hit.
+function ordinaryExpression(text: string, hit: Hit): boolean {
+  const { start, end, category } = hit;
+  if (end - start > 20) return false;
+  const left = Math.max(0, start - 64);
+  const window = text.slice(left, end + 64);
+  function inside(pattern: RegExp): boolean {
+    for (const match of window.matchAll(pattern)) {
+      if (left + match.index <= start && end <= left + match.index + match[0].length) return true;
+    }
+    return false;
+  }
+  switch (category) {
+    case 'PHONE':
+      return inside(/(?<![\w.])new Date\(1\d{12}\)(?=\.toISOString\(\)|[);,\s]|$)/gu);
+    case 'PERSON':
+      return inside(/\b(?:GROUP|ORDER) BY(?= [a-z_]\w*\b)/gu) ||
+        inside(/(?<!\p{L})План (?=(?:продаж|поставок|работ)(?!\p{L}))/gu);
+    case 'ID_NUMBER':
+      return inside(/(?<!\p{L})с \d{6,8} до \d{6,8} (?:единиц|штук|тонн|экземпляров)(?!\p{L})/gu);
+    case 'ORG':
+      return inside(/\bMDN Web Docs\b/gu);
+    case 'URL':
+    case 'URL_L2':
+      return end - start === 1 && inside(/(?:^|\s)[а-яё]{5,32}(?=\s|$)/giu);
+    default:
+      return false;
+  }
+}
+
 function significant(text: string, hit: Hit): boolean {
   const { start, end, category } = hit;
   const value = text.slice(start, end).trim();
@@ -93,6 +128,7 @@ function significant(text: string, hit: Hit): boolean {
 
   const prefix = text.slice(Math.max(0, start - 48), start);
   if (credential.test(prefix)) return true;
+  if (ordinaryExpression(text, hit) && !sensitiveContext(text, hit)) return false;
   if (category === 'ID_NUMBER' && technicalField(prefix, value, text.slice(end, end + 2))) {
     return sensitiveContext(text, hit);
   }
@@ -107,7 +143,7 @@ function significant(text: string, hit: Hit): boolean {
         /^(?:$|[\s,;)!]|\.(?:\s|$))/u.test(text.slice(end, end + 2))) {
       return !publicLink(pair[1]!) || !publicLink(pair[2]!);
     }
-    return !publicLink(value);
+    return !publicLink(value, category !== 'SECRET');
   }
   if ((category === 'SECRET' || category === 'FINANCIAL') && checksumFragment(text, start, end)) {
     return false;

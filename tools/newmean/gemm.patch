@@ -1,0 +1,57 @@
+--- pii.c
++++ pii.c
+@@ -307,36 +307,29 @@
+   for (int n0 = 0; n0 < N; n0 += 8) {
+     const float *Bn = B + n0;
+     int r = 0;
+-    for (; r + TILE_M <= Mr; r += TILE_M) {
+-      const float *a = A + r * lda;
+-      f4 c0[TILE_M], c1[TILE_M];
++    // LovConf: specialize residual rows in pairs before the final singleton.
+ #pragma clang loop unroll(full)
+-      for (int i = 0; i < TILE_M; i++) c0[i] = c1[i] = wasm_f32x4_splat(0);
+-      for (int k = 0; k < K; k++) {
+-        f4 w0 = wasm_v128_load(Bn + k * ldb), w1 = wasm_v128_load(Bn + k * ldb + 4);
++    for (int rows = TILE_M; rows; rows /= 2) {
++      for (; r + rows <= Mr; r += rows) {
++        const float *a = A + r * lda;
++        f4 c0[TILE_M], c1[TILE_M];
+ #pragma clang loop unroll(full)
+-        for (int i = 0; i < TILE_M; i++) {
+-          f4 x = wasm_v128_load32_splat(a + i * lda + k);
+-          c0[i] = MADD(c0[i], x, w0);
+-          c1[i] = MADD(c1[i], x, w1);
++        for (int i = 0; i < rows; i++) c0[i] = c1[i] = wasm_f32x4_splat(0);
++        for (int k = 0; k < K; k++) {
++          f4 w0 = wasm_v128_load(Bn + k * ldb), w1 = wasm_v128_load(Bn + k * ldb + 4);
++#pragma clang loop unroll(full)
++          for (int i = 0; i < rows; i++) {
++            f4 x = wasm_v128_load32_splat(a + i * lda + k);
++            c0[i] = MADD(c0[i], x, w0);
++            c1[i] = MADD(c1[i], x, w1);
++          }
+         }
+-      }
+ #pragma clang loop unroll(full)
+-      for (int i = 0; i < TILE_M; i++) {
+-        wasm_v128_store(C + (r + i) * ldc + n0, c0[i]);
+-        wasm_v128_store(C + (r + i) * ldc + n0 + 4, c1[i]);
+-      }
+-    }
+-    for (; r < Mr; r++) {
+-      const float *a0 = A + r * lda;
+-      f4 c00 = wasm_f32x4_splat(0), c01 = c00;
+-      for (int k = 0; k < K; k++) {
+-        f4 x0 = wasm_v128_load32_splat(a0 + k);
+-        c00 = MADD(c00, x0, wasm_v128_load(Bn + k * ldb));
+-        c01 = MADD(c01, x0, wasm_v128_load(Bn + k * ldb + 4));
++        for (int i = 0; i < rows; i++) {
++          wasm_v128_store(C + (r + i) * ldc + n0, c0[i]);
++          wasm_v128_store(C + (r + i) * ldc + n0 + 4, c1[i]);
++        }
+       }
+-      wasm_v128_store(C + r * ldc + n0, c00);
+-      wasm_v128_store(C + r * ldc + n0 + 4, c01);
+     }
+   }
+ }

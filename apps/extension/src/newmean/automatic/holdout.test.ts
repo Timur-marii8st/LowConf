@@ -47,7 +47,7 @@ test('Q01 measures intervention on frozen bilingual prompts under the default po
         if (model === 'error') throw new Error();
         for (const counter of counters) {
           if (rule) counter.rules++;
-          if (rule || model === 'warn') counter.combined++;
+          if (rule || model === 'warn' || model === 'business') counter.combined++;
         }
       } catch {
         for (const counter of counters) counter.errors++;

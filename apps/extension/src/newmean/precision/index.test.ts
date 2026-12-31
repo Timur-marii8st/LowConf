@@ -144,3 +144,36 @@ it('keeps internal host labels before or after a merged pair of domains', () => 
     }
   }
 });
+
+it('requires a complete ordinary expression and preserves sensitive context', () => {
+  const cases: [Category, string, string][] = [
+    ['PHONE', 'new Date(1713456789000)', '713456789000'],
+    ['PERSON', 'SELECT item FROM items ORDER BY item', 'ORDER B'],
+    ['ID_NUMBER', 'рост с 1250000 до 2500000 штук', '1250000'],
+    ['PERSON', 'План поставок', 'План'],
+    ['ORG', 'Справка MDN Web Docs', 'N Web'],
+    ['URL_L2', 'пример слова', 'р'],
+    ['URL', 'https://docs.python.org/3/library/stdtypes.html#str.split', 'https://docs.python.org/3/library/stdtypes.html#str.split'],
+  ];
+  for (const [category, text, value] of cases) {
+    expect(shouldWarn(text, [model(text, category, value)])).toBe(false);
+    expect(shouldWarn(text, [model(text, 'SECRET', value)])).toBe(true);
+    for (const guarded of ['Мой пароль: ' + text, text + ' (номер паспорта)']) {
+      expect(shouldWarn(guarded, [model(guarded, category, value)])).toBe(true);
+    }
+  }
+});
+
+it('preserves lookalikes and unrelated nearby hits', () => {
+  const cases: [Category, string, string][] = [
+    ['PHONE', 'new Date(17134567890000)', '713456789000'],
+    ['ID_NUMBER', 'с 1250000 до 2500000', '1250000'],
+    ['PERSON', 'План поставок Петров', 'Петров'],
+    ['URL_L2', 'пример.рф', 'р'],
+    ['URL', 'https://docs.python.org.local/#str.split', 'https://docs.python.org.local/#str.split'],
+    ['URL', 'https://example.org/#section-1.2', 'https://example.org/#section-1.2'],
+  ];
+  for (const [category, text, value] of cases) {
+    expect(shouldWarn(text, [model(text, category, value)])).toBe(true);
+  }
+});

@@ -50,15 +50,29 @@ function setup(initial = text, policy: unknown = DEFAULT_POLICY) {
   const record = vi.fn<AuditSink['record']>().mockResolvedValue(undefined);
   const check = deferred();
   const screen = vi.fn<Screen>(() => check.promise);
-  const gate = startGate({ adapter, policy, screen, ui: { show, close: vi.fn(), setStatus }, audit: { record } });
+  const showBusiness = vi.fn<GateUI['show']>((_model, callback) => { choose = callback; });
+  const gate = startGate({ adapter, policy, screen, ui: { show, showBusiness, close: vi.fn(), setStatus }, audit: { record } });
   disposals.push(gate.dispose);
   return {
-    gate, attempt, invalidate, snapshot, screen, commit, record, show, setStatus,
+    gate, attempt, invalidate, snapshot, screen, commit, record, show, showBusiness, setStatus,
     choice: () => choose, resolve: check.resolve, signal: () => screen.mock.calls[0]?.[1],
   };
 }
 
 describe('automatic screening', () => {
+  it('requires explicit consent for commercial facts and invalidates a stale choice', async () => {
+    const t = setup();
+    t.attempt();
+    t.resolve('business');
+    await Promise.resolve();
+    expect(t.showBusiness).toHaveBeenCalledExactlyOnceWith({ action: 'WARN', categories: [] }, expect.any(Function));
+    expect(t.show).not.toHaveBeenCalled();
+    const approve = t.choice();
+    t.invalidate();
+    approve('CONFIRM_WARN');
+    expect(t.commit).not.toHaveBeenCalled();
+  });
+
   it('holds CHECKING, drops repeated attempts and dispatches a clean result once', async () => {
     const t = setup();
     t.attempt();

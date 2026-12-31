@@ -14,6 +14,7 @@ export const labels: Readonly<Record<Category, string>> = {
   URL_L2: 'Косвенные ссылки',
   DATE_OF_BIRTH: 'Даты рождения',
   SECRET: 'Секреты',
+  BUSINESS: 'Возможные коммерческие секреты',
 };
 
 type Range = { start: number; end: number };
@@ -29,7 +30,7 @@ function boundary(text: string, offset: number): boolean {
 
 function validHit(text: string, hit: Hit): boolean {
   return hit != null && typeof hit.category === 'string' && Object.hasOwn(labels, hit.category)
-    && (hit.source === 'model' || hit.source === 'rule')
+    && (hit.category === 'BUSINESS' ? hit.source === 'business' : hit.source === 'model' || hit.source === 'rule')
     && boundary(text, hit.start) && boundary(text, hit.end) && hit.start < hit.end;
 }
 

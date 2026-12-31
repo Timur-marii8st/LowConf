@@ -5,13 +5,13 @@ import type { Adapter, AuditOutcome, AuditSink, DialogModel, GateUI, Snapshot, U
 
 const inactivityMs = 30 * 60 * 1000;
 const screenTimeoutMs = 120_000;
-type ScreenResult = 'clean' | 'warn' | 'error';
+type ScreenResult = 'clean' | 'warn' | 'business' | 'error';
 type Categories = DialogModel['categories'];
 type GateStatus = Parameters<GateUI['setStatus']>[0];
 
 export interface GateOptions {
   readonly adapter: Adapter;
-  readonly ui: GateUI;
+  readonly ui: GateUI & { readonly showBusiness?: GateUI['show'] };
   readonly audit: AuditSink;
   readonly policy?: unknown;
   readonly screen?: (text: string, signal: AbortSignal, revision: string) => Promise<ScreenResult>;
@@ -162,13 +162,15 @@ export function startGate({ adapter, ui, audit, screen, policy: initialPolicy }:
     return current;
   }
 
-  function show(model: DialogModel, approval?: Dialog['approval']): void {
+  function show(model: DialogModel, approval?: Dialog['approval'], business = false): void {
     if (disposed) return;
     const id = Symbol();
     dialog = { id, categories: model.categories, ...(approval && { approval }) };
     touch();
     refreshStatus();
-    if (dialog?.id === id) ui.show(model, (choice) => choose(id, choice));
+    if (dialog?.id !== id) return;
+    if (business && ui.showBusiness) ui.showBusiness(model, choice => choose(id, choice));
+    else ui.show(model, choice => choose(id, choice));
   }
 
   function failure(code: FailureCode, categories: Categories = [], outcome: AuditOutcome = 'CHECK_FAILED'): void {
@@ -278,7 +280,7 @@ export function startGate({ adapter, ui, audit, screen, policy: initialPolicy }:
     busy = true;
     try {
       // A throttled tab can receive a result before its timeout callback runs.
-      if (Date.now() >= deadline || (result !== 'clean' && result !== 'warn')) {
+      if (Date.now() >= deadline || (result !== 'clean' && result !== 'warn' && result !== 'business')) {
         controller.abort();
         if (epoch === attempt.epoch && !disposed) failure('DETECTOR_ERROR', categories);
       } else if (action === 'ALLOW' && result === 'clean') {
@@ -290,7 +292,7 @@ export function startGate({ adapter, ui, audit, screen, policy: initialPolicy }:
           return;
         }
         show({ action: 'WARN', categories: action === 'WARN' ? categories : [] },
-          { action: 'WARN', ruleAction: action, attempt });
+          { action: 'WARN', ruleAction: action, attempt }, result === 'business');
       }
     } finally {
       busy = false;

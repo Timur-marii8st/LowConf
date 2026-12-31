@@ -9,7 +9,7 @@ import { checkCanaryPageStores, hasCanaryInDom } from '../e2e/specs/canary-obser
 const bundle = fileURLToPath(new URL('../../apps/extension/.output/ner/chrome-mv3/', import.meta.url));
 const weights = 'newmean/model_q4e.onnx';
 const draft = '😀 Меня зовут Иван Иванов, почта alice@example.com.';
-const markers = ['Иванов', 'alice@example.com'];
+const markers = ['Иванов', 'alice@example.com', '37,25%'];
 const containsMarker = (value: string) => markers.some((marker) => value.includes(marker));
 
 async function restrictNetwork(page: Page, prefix: string, holdWorker: boolean) {
@@ -174,6 +174,19 @@ test('offline options use the local model and mask UTF-16 ranges only on request
   await expect.poll(state).toBe('idle');
   expect(await field.inputValue() === '').toBe(true);
   expect(await mask.count()).toBe(0);
+});
+
+test('long manual scan finds and masks a commercial fact in the last paragraph', async ({ panel }) => {
+  const { field, form, scan, mask, state } = panel;
+  // Enough distinct windows for the multi-worker path even on short tokenizations.
+  const body = Array.from({ length: 720 }, (_, i) => 'Раздел ' + i + '.').join(' ');
+  await field.fill(body + '\nКонфиденциально: наша маржа по контракту 37,25%.');
+  await scan.click();
+  await expect.poll(state, { timeout: 125_000 }).toBe('found');
+  await expect(form.locator('[data-category="BUSINESS"]')).toBeVisible();
+  await mask.click();
+  const masked = await field.inputValue();
+  expect(!masked.includes('37,25%') && masked.includes('[СКРЫТО]')).toBe(true);
 });
 
 test.describe('worker held before startup', () => {

@@ -1,10 +1,12 @@
 import { MAX_TEXT_LENGTH } from '@lovconf/contracts';
 import { scan } from '@lovconf/detection';
+import { detectBusiness } from '../business';
 import type { Hit, ScanReply } from '../protocol';
 import { bestTags, decodeSpans, makeWindows } from '../vendor/decode.js';
 import { createBuiltinEngine } from '../vendor/engines/builtin.js';
 import { Tokenizer } from '../vendor/tokenizer.js';
 import { isBoundary, labels, loadAsset, MAX_HITS, tags } from './assets';
+import { runBatches } from './batch';
 import { uniqueWindows } from './windows';
 
 async function predict(text: string) {
@@ -17,14 +19,8 @@ async function predict(text: string) {
   const engine = await createBuiltinEngine(new Uint8Array(weights), tags.length, {});
   try {
     const { unique, positions } = uniqueWindows(windows);
-    const blocks = await engine.run(unique);
-    if (blocks.length !== unique.length) throw new Error();
+    const blocks = await runBatches(engine, weights, unique);
     const logits = positions.map(i => blocks[i]!);
-    // bestTags assumes a complete finite block per window, otherwise it can silently select O.
-    if (logits.length !== windows.length || windows.some(({ ids }, i) => {
-      const row = logits[i];
-      return row?.length !== ids.length * tags.length || !row.every(Number.isFinite);
-    })) throw new Error();
     const predictions = bestTags(encoding.ids.length, windows, logits, tags.length);
     return decodeSpans(text, encoding, predictions, tags);
   } finally {
@@ -42,6 +38,10 @@ export async function scanLocal(text: unknown): Promise<ScanReply> {
     const hits: Hit[] = rules.value.map(({ start, end, kind }) => ({
       start, end, category: kind, source: 'rule',
     }));
+    for (const { start, end } of detectBusiness(text)) {
+      if (hits.length >= MAX_HITS) return { ok: false };
+      hits.push({ start, end, category: 'BUSINESS', source: 'business' });
+    }
     for (const { start, end, label } of await predict(text)) {
       const category = labels.find(name => name === label);
       if (!category || hits.length >= MAX_HITS) return { ok: false };

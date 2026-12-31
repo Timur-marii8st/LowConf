@@ -1,6 +1,7 @@
 import { MAX_TEXT_LENGTH } from '@lovconf/contracts';
 import { browser } from 'wxt/browser';
 import vocabulary from '../../../ner-assets/newmean/tokenizer.web.json?raw';
+import { detectBusiness } from '../business';
 import { isBoundary, labels, MAX_HITS, tags, verifyBytes } from '../engine/assets';
 import { uniqueWindows } from '../engine/windows';
 import { shouldWarn } from '../precision';
@@ -22,7 +23,7 @@ async function encode(text: string) {
   }
 }
 
-export async function screen(text: string, signal: AbortSignal, revision: string): Promise<'clean' | 'warn' | 'error'> {
+export async function screen(text: string, signal: AbortSignal, revision: string): Promise<'clean' | 'warn' | 'business' | 'error'> {
   try {
     if (signal.aborted || text.length > MAX_TEXT_LENGTH || /[\ud800-\udfff]/u.test(text)) return 'error';
     const encoding = await encode(text);
@@ -59,6 +60,10 @@ export async function screen(text: string, signal: AbortSignal, revision: string
           !isBoundary(text, start) || !isBoundary(text, end)) return 'error';
       hits.push({ start, end, category, source: 'model' });
     }
+    const business = detectBusiness(text);
+    if (business.length > MAX_HITS || business.some(({ start, end }) =>
+      start >= end || !isBoundary(text, start) || !isBoundary(text, end))) return 'error';
+    if (business.length) return 'business';
     return shouldWarn(text, hits) ? 'warn' : 'clean';
   } catch {
     return 'error';

@@ -4,7 +4,7 @@ import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import type { Root } from 'react-dom/client';
 
-import type { CreateUI, DialogModel, GateUI, UserChoice } from '../ports';
+import type { DialogModel, GateUI, UserChoice } from '../ports';
 import { categoryLabels, dialogCopy, failureDescriptions, statusLabels } from './copy';
 import styles from './styles.css?inline';
 
@@ -12,6 +12,7 @@ type GateStatus = Parameters<GateUI['setStatus']>[0];
 type Choose = (choice: UserChoice) => void;
 
 interface DialogProps {
+  readonly business: boolean;
   readonly model: DialogModel;
   readonly status: GateStatus | undefined;
   readonly dialogRef: RefObject<HTMLDialogElement | null>;
@@ -19,14 +20,16 @@ interface DialogProps {
   readonly choose: Choose;
 }
 
-function WarningDialog({ model, status, dialogRef, cancelRef, choose }: DialogProps) {
+function WarningDialog({ model, business, status, dialogRef, cancelRef, choose }: DialogProps) {
   const titleId = useId();
   const descriptionId = useId();
   const proceedRef = useRef<HTMLButtonElement>(null);
   const { title, description, cancelLabel, proceed } = dialogCopy[model.action];
   const modelWarning = import.meta.env.LOVCONF_NER_ENABLED === true &&
     model.action === 'WARN' && model.categories.length === 0;
-  const message = modelWarning
+  const message = business
+    ? 'В тексте могут быть коммерческие секреты. Проверьте их и другие чувствительные данные перед отправкой.'
+    : modelWarning
     ? 'Локальная модель заметила возможные чувствительные данные. Проверьте текст перед подтверждением отправки.'
     : description;
   const degraded = status === 'DEGRADED';
@@ -115,11 +118,12 @@ function mount(): Root {
 }
 
 interface ActiveDialog {
+  readonly business: boolean;
   readonly model: DialogModel;
   readonly onChoice: Choose;
 }
 
-export const createUI: CreateUI = () => {
+export const createUI = (): GateUI & { showBusiness?: GateUI['show'] } => {
   const dialogRef = createRef<HTMLDialogElement>();
   const cancelRef = createRef<HTMLButtonElement>();
   let root: Root | undefined;
@@ -162,6 +166,7 @@ export const createUI: CreateUI = () => {
         {current && (
           <WarningDialog
             model={current.model}
+            business={current.business}
             status={status}
             dialogRef={dialogRef}
             cancelRef={cancelRef}
@@ -183,19 +188,25 @@ export const createUI: CreateUI = () => {
     }
   }
 
+  function show({ action, categories, failureCode }: DialogModel, onChoice: Choose, business = false) {
+    close();
+    active = {
+      model: {
+        action,
+        categories: categories.map(({ kind, count }) => ({ kind, count })),
+        ...(failureCode && { failureCode }),
+      },
+      business: business && action === 'WARN',
+      onChoice,
+    };
+    render();
+  }
+
   return {
-    show({ action, categories, failureCode }, onChoice) {
-      close();
-      active = {
-        model: {
-          action,
-          categories: categories.map(({ kind, count }) => ({ kind, count })),
-          ...(failureCode && { failureCode }),
-        },
-        onChoice,
-      };
-      render();
-    },
+    show,
+    ...(import.meta.env.LOVCONF_NER_ENABLED === true && {
+      showBusiness: (model: DialogModel, onChoice: Choose) => show(model, onChoice, true),
+    }),
     close,
     setStatus(nextStatus) {
       status = nextStatus;

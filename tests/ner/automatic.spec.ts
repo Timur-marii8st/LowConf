@@ -11,7 +11,8 @@ const weights = 'newmean/model_q4e.onnx';
 const clean = 'Сколько будет два плюс два?';
 const person = 'Меня зовут Иван Иванов.';
 const blocked = 'password=lovconf-fixture-A12-noncredential';
-const markers = ['Иванов', 'lovconf-fixture-A12', 'два плюс два'] as const;
+const business = 'Конфиденциально: наша маржа по контракту 37,25%.';
+const markers = ['Иванов', 'lovconf-fixture-A12', 'два плюс два', '37,25%'] as const;
 const containsMarker = (value: string) => markers.some((marker) => value.includes(marker));
 const scanTimeout = { timeout: 125_000 };
 
@@ -194,6 +195,21 @@ for (const provider of ['chatgpt', 'claude'] as const) {
       await chat.send.click();
       await chat.expectDispatches(0);
       await chat.send.evaluate(button => button.closest('form')!.querySelectorAll('.ProseMirror')[1]!.remove());
+    });
+
+    test('commercial fact requires a choice and never duplicates the original value', async ({ chat }) => {
+      await chat.edit(business);
+      await chat.editor.press('Enter');
+      await expect(chat.dialog).toContainText('коммерческие секреты', scanTimeout);
+      await chat.expectDispatches(0);
+      expect(await hasCanaryInDom(chat.editor.page(), '37,25%', chat.editor)).toBe(false);
+      await chat.dialog.getByRole('button', { name: 'Отмена' }).click();
+      await chat.expectDispatches(0);
+      await chat.send.click();
+      await expect(chat.dialog).toContainText('коммерческие секреты', scanTimeout);
+      await chat.confirm.click();
+      await chat.expectDispatches(1);
+      expect(await chat.unchanged(business)).toBe(true);
     });
 
     test('model-only warning supports cancellation and a fresh trusted confirmation', async ({ chat }) => {
