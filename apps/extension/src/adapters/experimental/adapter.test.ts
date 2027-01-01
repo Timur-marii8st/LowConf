@@ -474,3 +474,52 @@ it('supports a Claude fieldset without a form and a click-only button', () => {
   expect(adapter.commit(read(adapter)).ok).toBe(true);
   expect(clicked).toHaveBeenCalledOnce();
 });
+
+it.each([
+  '<section><textarea id="chat-input"></textarea></section><aside><button aria-label="Send"></button></aside>',
+  '<form><textarea id="chat-input"></textarea><a data-testid="send-button" href="#"></a></form>',
+  '<form><textarea id="chat-input" form="other"></textarea><button type="submit"></button></form><form id="other"></form>',
+  '<form><textarea id="chat-input" readonly></textarea><button type="submit"></button></form>',
+])('does not pair unrelated, linked or readonly controls %#', markup => {
+  document.body.innerHTML = markup;
+  const adapter = createDomAdapter('deepseek', () => true);
+  unbind = adapter.bind(vi.fn(), vi.fn());
+  expect(adapter.isReady()).toBe(false);
+});
+
+it.each(['deepseek', 'chatgpt'] as const)('keeps cancelling known %s controls after the editor disappears', async provider => {
+  const name = provider === 'deepseek' ? 'chat-input' : 'mobile-composer-prompt';
+  document.body.innerHTML = `<form><textarea id="${name}"></textarea><button type="submit"><span></span></button></form>`;
+  const adapter = createDomAdapter(provider, () => true);
+  const attempt = vi.fn();
+  unbind = adapter.bind(attempt, vi.fn());
+  expect(adapter.isReady()).toBe(true);
+  document.querySelector('textarea')!.remove();
+  await Promise.resolve();
+  expect(adapter.isReady()).toBe(false);
+  const options = { bubbles: true, cancelable: true };
+  expect(document.querySelector('span')!.dispatchEvent(new MouseEvent('click', options))).toBe(false);
+  expect(document.querySelector('form')!.dispatchEvent(new Event('submit', options))).toBe(false);
+  expect(attempt).not.toHaveBeenCalled();
+});
+
+it('checks textarea value, staleness and replacement readback on a form-free Qwen composer', () => {
+  document.body.innerHTML = '<div class="message-input-container-area"><textarea class="message-input-textarea"></textarea><button class="send-button"></button></div>';
+  const adapter = createDomAdapter('qwen', () => true);
+  unbind = adapter.bind(vi.fn(), vi.fn());
+  const editor = document.querySelector('textarea')!;
+  editor.value = 'alpha\nbeta';
+  const snapshot = adapter.read();
+  if (!snapshot.ok) throw new Error();
+  expect(snapshot.value.text === editor.value).toBe(true);
+  editor.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'Enter' }));
+  editor.value = 'other';
+  expect(adapter.commit(snapshot.value).ok).toBe(false);
+  const next = adapter.read();
+  if (!next.ok) throw new Error();
+  const onInput = vi.fn();
+  editor.addEventListener('input', onInput);
+  expect(adapter.replace(next.value, 'masked').ok).toBe(true);
+  expect(onInput).toHaveBeenCalledOnce();
+  expect(editor.value === 'masked').toBe(true);
+});

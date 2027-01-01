@@ -10,6 +10,7 @@ await build({
   publicDir: 'ner-assets',
   manifest: {
     name: 'LovConf · NewMean',
+    permissions: ['offscreen'],
     content_security_policy: {
       extension_pages: "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'",
     },

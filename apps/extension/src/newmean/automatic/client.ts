@@ -31,13 +31,30 @@ export async function screen(text: string, signal: AbortSignal, revision: string
     const windows = makeWindows(encoding.ids, 0, 2, 256, 64);
     const { unique, positions } = uniqueWindows(windows);
     const results: number[][] = [];
-    for (const { ids } of unique) {
-      if (signal.aborted) return 'error';
-      const reply: unknown = await browser.runtime.sendMessage({ type: 'NER_WINDOW', ids, revision });
-      if (signal.aborted || !Array.isArray(reply) || reply.length !== ids.length - 2 ||
-          Array.from(reply).some(tag => !Number.isInteger(tag) || tag < 0 || tag >= tags.length)) return 'error';
-      results.push(reply);
+    const cores = globalThis.navigator?.hardwareConcurrency ?? 1;
+    const lanes = unique.length < 6 || cores < 4 ? 1 : cores >= 8 && unique.length >= 12 ? 3 : 2;
+    const type = lanes === 1 ? 'NER_WINDOW' : 'NER_PARALLEL';
+    let cursor = 0;
+    let failed = false;
+    async function consume() {
+      try {
+        while (!failed && !signal.aborted && cursor < unique.length) {
+          const index = cursor++;
+          const { ids } = unique[index]!;
+          const reply: unknown = await browser.runtime.sendMessage({ type, ids, revision });
+          if (signal.aborted || !Array.isArray(reply) || reply.length !== ids.length - 2 ||
+              Array.from(reply).some(tag => !Number.isInteger(tag) || tag < 0 || tag >= tags.length)) {
+            throw new Error();
+          }
+          results[index] = reply;
+        }
+      } catch {
+        failed = true;
+        throw new Error();
+      }
     }
+    await Promise.all(Array.from({ length: lanes }, consume));
+    if (failed || signal.aborted || results.length !== unique.length) return 'error';
 
     // Same overlap tie-break as bestTags: prefer the larger distance from an edge.
     const predictions = new Int32Array(encoding.ids.length).fill(-1);

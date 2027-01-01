@@ -1,4 +1,5 @@
-import { parseAuditEvent, parsePolicy, type Policy, type ProviderId } from '@lovconf/contracts';
+import { parseAuditEvent, parsePolicy, type Policy } from '@lovconf/contracts';
+import { sites, type Site } from '../adapters/experimental/sites';
 import { DEFAULT_POLICY } from '@lovconf/policy';
 import { browser, type Browser } from 'wxt/browser';
 import { getLocalAuditController } from '../audit';
@@ -9,17 +10,22 @@ const updateTimeoutMs = 2_000;
 type Port = Browser.runtime.Port;
 type Sender = Browser.runtime.MessageSender;
 
-function contentProvider(sender: Sender | undefined): ProviderId | undefined {
+function contentProvider(sender: Sender | undefined, experimental: boolean): Site | undefined {
   if (sender?.id !== browser.runtime.id || sender.frameId !== 0 || !sender.url || sender.tab?.id === undefined) return;
   let origin: string;
   try {
-    origin = new URL(sender.url).origin;
+    const url = new URL(sender.url);
+    if (url.protocol !== 'https:' || url.username || url.password) return;
+    origin = url.origin;
   } catch {
     return;
   }
   if (sender.origin !== origin) return;
   if (origin === 'https://chatgpt.com') return 'chatgpt';
   if (origin === 'https://claude.ai') return 'claude';
+  if (experimental) {
+    for (const id of Object.keys(sites) as (keyof typeof sites)[]) if (sites[id] === origin) return id;
+  }
 }
 
 interface Suspension {
@@ -28,7 +34,11 @@ interface Suspension {
   readonly resolve: (acknowledged: boolean) => void;
 }
 
-export function startBackground(infer?: (ids: unknown) => Promise<number[]>): void {
+type Predict = (ids: unknown) => Promise<number[]>;
+export function startBackground(infer?: Predict, parallel?: {
+  acceptParallelPort(port: Port): boolean;
+  inferParallel: Predict;
+}): void {
   const audit = getLocalAuditController();
   const trustedStorage = Promise.resolve()
     .then(() => browser.storage.local.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' }))
@@ -117,7 +127,8 @@ export function startBackground(infer?: (ids: unknown) => Promise<number[]>): vo
   }
 
   browser.runtime.onConnect.addListener((port) => {
-    if (port.name !== policyPort || !contentProvider(port.sender)) {
+    if (parallel?.acceptParallelPort(port)) return;
+    if (port.name !== policyPort || !contentProvider(port.sender, !!infer)) {
       port.disconnect();
       return;
     }
@@ -136,17 +147,20 @@ export function startBackground(infer?: (ids: unknown) => Promise<number[]>): vo
   browser.runtime.onMessage.addListener((input: unknown, sender, respond) => {
     if (sender.id !== browser.runtime.id) return;
     if (infer &&
-        hasFields(input, 'type', 'ids', 'revision') && input.type === 'NER_WINDOW') {
-      if (!contentProvider(sender) || !currentPolicy || suspension || input.revision !== currentPolicy.revision) return;
+        hasFields(input, 'type', 'ids', 'revision') &&
+        (input.type === 'NER_WINDOW' || input.type === 'NER_PARALLEL')) {
+      if (!contentProvider(sender, true) || !currentPolicy || suspension || input.revision !== currentPolicy.revision) return;
       const policy = currentPolicy;
-      void infer(input.ids).then(
+      const predict = input.type === 'NER_PARALLEL' ? parallel?.inferParallel : infer;
+      if (!predict) return;
+      void predict(input.ids).then(
         result => respond(!suspension && currentPolicy === policy ? result : null),
         () => respond(null),
       );
       return true;
     }
     if (hasFields(input, 'type', 'event') && input.type === 'AUDIT') {
-      const provider = contentProvider(sender);
+      const provider = contentProvider(sender, false);
       const event = parseAuditEvent(input.event);
       if (!provider || event?.provider !== provider) return;
       void trustedStorage.then((trusted) => trusted ? audit.record(event) : undefined)

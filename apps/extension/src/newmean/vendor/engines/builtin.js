@@ -16,6 +16,28 @@ export function relaxedSimdSupported() {
     }
 }
 const fromBase64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+// In both pinned builds pii_load takes a const weight buffer. The stack and
+// globals precede that allocation, while the allocator puts tables, scratch,
+// IDs and logits after it. Save both writable regions before the first run.
+// The zero-initialized tail can be reset with fill instead of a second copy.
+function captureReset(memory, ptr, weightsEnd) {
+    const bytes = new Uint8Array(memory.buffer);
+    const words = new Uint32Array(memory.buffer);
+    let end = words.length;
+    while (end * 4 > weightsEnd && words[end - 1] === 0)
+        end--;
+    const prefix = bytes.slice(0, ptr);
+    const suffix = bytes.slice(weightsEnd, end * 4);
+    const length = bytes.length;
+    return () => {
+        const current = new Uint8Array(memory.buffer);
+        current.set(prefix);
+        current.set(suffix, weightsEnd);
+        current.fill(0, weightsEnd + suffix.length);
+        if (current.length !== length)
+            throw new Error("Unexpected inference memory growth");
+    };
+}
 export async function createBuiltinEngine(model, nTags, options) {
     const relaxed = options.relaxedSimd ?? relaxedSimdSupported();
     const WASM = relaxed ? relaxedWasm : simdWasm;
@@ -32,9 +54,8 @@ export async function createBuiltinEngine(model, nTags, options) {
     if (ex.pii_tags() !== nTags)
         throw new Error(`[@newmean-ai/pii] built-in engine: model has ${ex.pii_tags()} tags, expected ${nTags}`);
     const maxLen = Math.min(256, ex.pii_max_len());
-    // Keep an input-free copy, including weights, tables and blank scratch space.
-    // The pinned model preallocates this memory even for its longest window.
-    const pristine = new Uint8Array(ex.memory.buffer).slice();
+    const weightsEnd = ptr + weights.length;
+    const reset = captureReset(ex.memory, ptr, weightsEnd);
     return {
         name: "builtin",
         async run(windows) {
@@ -42,21 +63,16 @@ export async function createBuiltinEngine(model, nTags, options) {
                 return windows.map(({ ids }) => {
                     const L = ids.length;
                     const ip = L <= maxLen ? ex.pii_ids(L) : 0;
-                    if (!ip)
+                    if (ip < weightsEnd)
                         throw new Error("Invalid inference window");
                     new Int32Array(ex.memory.buffer, ip, L).set(ids);
                     const out = ex.pii_run(ip, L);
-                    if (!out)
+                    if (out < weightsEnd)
                         throw new Error("Inference failed");
                     return new Float32Array(ex.memory.buffer, out, L * nTags).slice();
                 });
             } finally {
-                const memory = new Uint8Array(ex.memory.buffer);
-                memory.set(pristine);
-                if (memory.length !== pristine.length) {
-                    memory.fill(0, pristine.length);
-                    throw new Error("Unexpected inference memory growth");
-                }
+                reset();
             }
         },
         async dispose() { },

@@ -1,5 +1,6 @@
-import type { ProviderId, Result } from '@lovconf/contracts';
-import type { Adapter, Snapshot } from '../../ports';
+import type { Result } from '@lovconf/contracts';
+import type { Site, SiteAdapter } from './sites';
+import type { Snapshot } from '../../ports';
 import {
   type Controls, discover, isElement, isHtmlTag, isStopButton, needsRefresh, plainText, profiles,
   sameControls, touched, writeText,
@@ -22,7 +23,7 @@ function stop(event: Event): void {
 }
 
 // Trust comes from the isolated content script. Tests supply a synthetic event predicate.
-export function createDomAdapter(provider: ProviderId, trusted: (event: Event) => boolean): Adapter {
+export function createDomAdapter<P extends Site>(provider: P, trusted: (event: Event) => boolean): SiteAdapter<P> {
   const profile = profiles[provider];
   let revision = 0;
   let attempt: number | undefined;
@@ -32,6 +33,25 @@ export function createDomAdapter(provider: ProviderId, trusted: (event: Event) =
   let replacing = false;
   let replay: { owner: AbortController; guard: (event: Event) => void } | undefined;
   let controls: Controls | undefined;
+  // DOM replacement must not open a known path while the page is degraded.
+  // Remember only node identities, never text or snapshots.
+  const knownButtons = new WeakSet<Element>();
+  const knownForms = new WeakSet<Element>();
+  const knownEditors = new WeakSet<Element>();
+  function locate() {
+    const found = discover(profile);
+    for (const element of found.editors) {
+      knownEditors.add(element);
+      const form = element.closest('form');
+      if (form) knownForms.add(form);
+    }
+    for (const element of found.buttons) {
+      knownButtons.add(element);
+      const form = element.closest('form');
+      if (form) knownForms.add(form);
+    }
+    return found;
+  }
   let route = '';
   let session: {
     listeners: AbortController;
@@ -46,7 +66,7 @@ export function createDomAdapter(provider: ProviderId, trusted: (event: Event) =
     const active = session;
     if (!active) return unavailable;
     const records = delivered.concat(active.observer.takeRecords());
-    active.discovery = discover(profile);
+    active.discovery = locate();
     let current = active.failed ? undefined : active.discovery.current;
     const text = current && plainText(current.composer);
     if (text === undefined) current = undefined;
@@ -74,17 +94,20 @@ export function createDomAdapter(provider: ProviderId, trusted: (event: Event) =
     const target = event.target;
     if (!isElement(target)) return null;
     if (event.type === 'click') {
-      const button = target.closest(profile.send);
+      const button = target.closest(profile.send) ??
+        event.composedPath().find((node): node is Element => isElement(node) && knownButtons.has(node));
       return button && !isStopButton(button) ? button : null;
     }
     if (event.type === 'submit') {
       if (!isHtmlTag(target, 'form')) return null;
+      if (knownForms.has(target)) return target;
       if (provider === 'chatgpt' && target.matches('[data-chatgpt-composer]')) return target;
       return target.querySelector(profile.composer) || target.querySelector(profile.send) ? target : null;
     }
     if (!isKeydown(event) || event.key !== 'Enter' || event.shiftKey ||
         event.isComposing || event.keyCode === 229) return null;
-    const editor = target.closest(profile.composer);
+    const editor = target.closest(profile.composer) ??
+      event.composedPath().find((node): node is Element => isElement(node) && knownEditors.has(node)) ?? null;
     return composing === editor ? null : editor;
   }
 
@@ -179,11 +202,11 @@ export function createDomAdapter(provider: ProviderId, trusted: (event: Event) =
         subtree: true, childList: true, characterData: true,
         attributeFilter: [
           'class', 'id', 'style', 'data-chatgpt-composer', 'contenteditable', 'role', 'data-testid', 'aria-label',
-          'aria-disabled', 'aria-readonly', 'aria-hidden', 'inert', 'hidden', 'disabled', 'form', 'type',
+          'aria-disabled', 'aria-readonly', 'aria-hidden', 'inert', 'hidden', 'disabled', 'form', 'type', 'readonly',
         ],
       });
       route = document.URL;
-      active.discovery = discover(profile);
+      active.discovery = locate();
       controls = active.discovery.current;
       if (controls && plainText(controls.composer) === undefined) controls = undefined;
       revision++;

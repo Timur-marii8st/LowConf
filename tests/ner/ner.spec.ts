@@ -145,13 +145,19 @@ test('NER build uses only packaged scripts, workers and connections under MV3', 
   expect(manifest).toMatchObject({
     manifest_version: 3,
     name: 'LovConf · NewMean',
-    permissions: ['storage'],
+    permissions: ['offscreen', 'storage'],
     options_ui: { page: 'options.html' },
     content_security_policy: {
       extension_pages: "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; "
         + "connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'",
     },
   });
+  const scripts: { matches: string[]; all_frames?: boolean; run_at: string }[] = manifest.content_scripts;
+  expect(scripts.flatMap(script => script.matches).sort()).toEqual([
+    'https://chat.deepseek.com/*', 'https://chat.qwen.ai/*', 'https://chatgpt.com/*',
+    'https://claude.ai/*', 'https://grok.com/*',
+  ]);
+  expect(scripts.every(script => !script.all_frames && script.run_at === 'document_start')).toBe(true);
   expect(manifest.host_permissions).toBeUndefined();
   expect(manifest.web_accessible_resources).toBeUndefined();
 });

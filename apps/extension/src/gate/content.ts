@@ -1,12 +1,12 @@
 import { browser, type Browser } from 'wxt/browser';
 import type { ContentScriptContext } from 'wxt/utils/content-script-context';
 import { createAuditSink } from '../audit';
-import type { Adapter } from '../ports';
+import type { SiteAdapter } from '../adapters/experimental/sites';
 import { createUI } from '../ui';
 import { startGate, type GateOptions } from './index';
 import { hasFields, policyPort } from './protocol';
 
-export function startContent(ctx: ContentScriptContext, adapter: Adapter, screen?: GateOptions['screen']): void {
+export function startContent(ctx: ContentScriptContext, adapter: SiteAdapter, screen?: GateOptions['screen']): void {
   const gate = startGate({
     adapter,
     ...(screen && { screen }),

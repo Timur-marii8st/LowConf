@@ -17,6 +17,24 @@ const containsMarker = (value: string) => markers.some((marker) => value.include
 const scanTimeout = { timeout: 125_000 };
 
 const providers = {
+  grok: {
+    url: 'https://grok.com/',
+    form: `<form><div data-testid="chat-input"><div class="tiptap ProseMirror" role="textbox"
+      contenteditable="true"><p>test</p></div></div><button data-testid="chat-submit" type="submit">Send</button></form>`,
+  },
+  qwen: {
+    url: 'https://chat.qwen.ai/',
+    form: `<div class="message-input-container-area"><div class="message-input-editor">
+      <textarea class="message-input-textarea"></textarea></div><button class="send-button">Send</button></div>`,
+  },
+  deepseek: {
+    url: 'https://chat.deepseek.com/',
+    form: '<form><textarea id="chat-input"></textarea><button type="submit">Send</button></form>',
+  },
+  mobile: {
+    url: 'https://chatgpt.com/',
+    form: '<form><textarea id="mobile-composer-prompt"></textarea><button type="submit">Send</button></form>',
+  },
   chatgpt: {
     url: 'https://chatgpt.com/',
     form: `<form data-chatgpt-composer>
@@ -37,11 +55,12 @@ const providers = {
 // submit a contenteditable form by default, so observe it independently.
 async function observeForm(page: Page) {
   const events = await page.evaluateHandle(() => {
-    const form = document.querySelector('form')!;
-    const editor = form.querySelector('.ProseMirror')!;
+    const form = document.querySelector<HTMLElement>('form, .message-input-container-area')!;
+    const editor = form.querySelector('.ProseMirror, textarea')!;
     const state = { clicks: 0, trustedClicks: 0, enters: 0, submits: 0, changed: false };
-    let expected = editor.textContent;
-    editor.addEventListener('input', () => { expected = editor.textContent; });
+    const read = () => editor instanceof HTMLTextAreaElement ? editor.value : editor.textContent;
+    let expected = read();
+    editor.addEventListener('input', () => { expected = read(); });
     form.addEventListener('keydown', (event) => {
       if (event.key === 'Enter') state.enters++;
     });
@@ -52,29 +71,31 @@ async function observeForm(page: Page) {
     form.addEventListener('submit', (event) => {
       event.preventDefault();
       state.submits++;
-      state.changed ||= editor.textContent !== expected;
+      state.changed ||= read() !== expected;
     });
     return state;
   });
+  const nativeForm = await page.locator('form').count() === 1;
   return async (count: number) => {
     expect(await events.jsonValue()).toEqual({
-      clicks: count, trustedClicks: 0, enters: 0, submits: count, changed: false,
+      clicks: count, trustedClicks: 0, enters: 0, submits: nativeForm ? count : 0, changed: false,
     });
   };
 }
 
 async function openChat(page: Page) {
-  const editor = page.locator('.ProseMirror');
+  const editor = page.locator('.ProseMirror, textarea');
   const dialog = page.getByRole('dialog');
   const confirm = dialog.getByRole('button', { name: 'Подтвердить отправку' });
-  const send = page.locator('form button');
+  const send = page.locator('form button, .message-input-container-area button');
   const expectDispatches = await observeForm(page);
   const edit = (value: string) => editor.evaluate((element, next) => {
     // Also models a site-side edit while a modal dialog makes the editor inert.
-    element.querySelector('p')!.textContent = next;
+    if (element instanceof HTMLTextAreaElement) element.value = next;
+    else element.querySelector('p')!.textContent = next;
     element.dispatchEvent(new InputEvent('input', { bubbles: true }));
   }, value);
-  const unchanged = (value: string) => editor.evaluate((element, expected) => element.textContent === expected, value);
+  const unchanged = (value: string) => editor.evaluate((element, expected) => (element instanceof HTMLTextAreaElement ? element.value : element.textContent) === expected, value);
   async function expectWarning() {
     await expect(dialog).toHaveAccessibleName('Предупреждение ЛовКонф', scanTimeout);
     await expect(confirm).toBeVisible();
@@ -315,3 +336,30 @@ for (const provider of ['chatgpt', 'claude'] as const) {
     });
   });
 }
+
+for (const provider of ['mobile', 'grok', 'qwen', 'deepseek'] as const) {
+  test.describe('experimental profile / ' + provider, () => {
+    test.use({ provider });
+    test('a warning stops Enter and a fresh click requires confirmation', async ({ chat }) => {
+      await chat.edit(business);
+      await chat.editor.press('Enter');
+      await expect(chat.dialog).toContainText('коммерческие секреты', scanTimeout);
+      await chat.expectDispatches(0);
+      await chat.dialog.getByRole('button', { name: 'Отмена' }).click();
+      await chat.send.click();
+      await expect(chat.dialog).toContainText('коммерческие секреты', scanTimeout);
+      await chat.confirm.click();
+      await chat.expectDispatches(1);
+      expect(await chat.unchanged(business)).toBe(true);
+    });
+  });
+}
+
+test('many distinct automatic windows still check the final commercial fact', async ({ chat }) => {
+  const body = Array.from({ length: 720 }, (_, i) => 'Раздел ' + i + '.').join(' ');
+  await chat.edit(body + '\n' + business);
+  await chat.editor.press('Enter');
+  await expect(chat.dialog).toContainText('коммерческие секреты', scanTimeout);
+  await chat.expectDispatches(0);
+  await chat.dialog.getByRole('button', { name: 'Отмена' }).click();
+});

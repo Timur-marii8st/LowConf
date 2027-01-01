@@ -1,6 +1,9 @@
 import { startBackground } from '../src/gate/background';
+import { acceptParallelPort, inferParallel } from '../src/newmean/parallel';
 import { infer } from '../src/newmean/automatic/infer';
 
 export default defineBackground(() => {
-  startBackground(import.meta.env.LOVCONF_NER_ENABLED === true ? infer : undefined);
+  if (import.meta.env.LOVCONF_NER_ENABLED === true) {
+    startBackground(infer, { acceptParallelPort, inferParallel });
+  } else startBackground();
 });

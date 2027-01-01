@@ -1,7 +1,8 @@
 import { parsePolicy, type Assessment, type FailureCode, type Policy, type Result } from '@lovconf/contracts';
 import { evaluate, prepareMask } from '@lovconf/pipeline';
 import { createMaskSession } from '@lovconf/sanitizer';
-import type { Adapter, AuditOutcome, AuditSink, DialogModel, GateUI, Snapshot, UserChoice } from '../ports';
+import type { SiteAdapter } from '../adapters/experimental/sites';
+import type { AuditOutcome, AuditSink, DialogModel, GateUI, Snapshot, UserChoice } from '../ports';
 
 const inactivityMs = 30 * 60 * 1000;
 const screenTimeoutMs = 120_000;
@@ -10,7 +11,7 @@ type Categories = DialogModel['categories'];
 type GateStatus = Parameters<GateUI['setStatus']>[0];
 
 export interface GateOptions {
-  readonly adapter: Adapter;
+  readonly adapter: SiteAdapter;
   readonly ui: GateUI & { readonly showBusiness?: GateUI['show'] };
   readonly audit: AuditSink;
   readonly policy?: unknown;
@@ -74,6 +75,7 @@ export function startGate({ adapter, ui, audit, screen, policy: initialPolicy }:
   let unbind: (() => void) | undefined;
 
   function record(outcome: AuditOutcome, categories: Categories): void {
+    if (adapter.provider !== 'chatgpt' && adapter.provider !== 'claude') return;
     try {
       void audit.record({ provider: adapter.provider, outcome, categories: categories.map(({ kind }) => kind) })
         .catch(() => undefined);

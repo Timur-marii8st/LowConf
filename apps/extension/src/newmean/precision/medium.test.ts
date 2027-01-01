@@ -128,7 +128,7 @@ it('filters technical noise and keeps sensitive warnings on the dev series', asy
   vi.stubGlobal('self', { location: { origin } });
   vi.stubGlobal('fetch', readAsset);
   try {
-    expect(await countWarnings(ordinaryDev)).toEqual({ before: 19, after: 6 });
+    expect(await countWarnings(ordinaryDev)).toEqual({ before: 19, after: 4 });
     expect(await countWarnings(sensitiveDev)).toEqual({ before: 16, after: 16 });
   } finally {
     vi.unstubAllGlobals();

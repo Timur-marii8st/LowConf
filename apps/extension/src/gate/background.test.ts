@@ -203,14 +203,14 @@ describe('trusted MV3 policy and audit broker', () => {
   });
 });
 
-it('accepts a model window only from a supported top frame at the current revision', async () => {
+it.each(['NER_WINDOW', 'NER_PARALLEL'])('accepts %s only from a supported top frame at the current revision', async type => {
   mock.get.mockResolvedValue({ [policyKey]: DEFAULT_POLICY });
   let resolve!: (tags: number[]) => void;
   const reply = new Promise<number[]>((done) => { resolve = done; });
   const infer = vi.fn(() => reply);
-  startBackground(infer);
+  startBackground(infer, { acceptParallelPort: () => false, inferParallel: infer });
   await request({ type: 'READ_SETTINGS' });
-  const input = { type: 'NER_WINDOW', ids: [0, 5, 2], revision: DEFAULT_POLICY.revision };
+  const input = { type, ids: [0, 5, 2], revision: DEFAULT_POLICY.revision };
   for (const sender of [
     settingsSender, { ...contentSender, frameId: 1 }, { ...contentSender, id: 'foreign' },
     { ...contentSender, origin: 'https://other.invalid' },
@@ -226,4 +226,33 @@ it('accepts a model window only from a supported top frame at the current revisi
   await request({ type: 'READ_SETTINGS' });
   resolve([0]);
   expect(await result).toBeNull();
+});
+
+it('limits new origins to experimental inference and rejects frame, origin and audit mismatches', async () => {
+  mock.get.mockResolvedValue({ [policyKey]: DEFAULT_POLICY });
+  const infer = vi.fn(async () => [0]);
+  const parallel = { acceptParallelPort: () => false, inferParallel: infer };
+  startBackground(infer, parallel);
+  await request({ type: 'READ_SETTINGS' });
+  const input = { type: 'NER_PARALLEL', ids: [0, 5, 2], revision: DEFAULT_POLICY.revision };
+  for (const origin of ['https://grok.com', 'https://chat.qwen.ai', 'https://chat.deepseek.com']) {
+    const sender = { ...contentSender, origin, url: origin + '/' };
+    expect(connect(sender).disconnect).not.toHaveBeenCalled();
+    expect(await request(input, sender)).toEqual([0]);
+    expect(await request(input, { ...sender, frameId: 2 })).toBeUndefined();
+    expect(await request(input, { ...sender, url: 'blob:' + origin + '/id' })).toBeUndefined();
+    expect(await request(input, { ...sender, url: origin + '.invalid/', origin: origin + '.invalid' })).toBeUndefined();
+    expect(await request({ ...input, revision: 'old' }, sender)).toBeUndefined();
+    const event = { provider: 'chatgpt', outcome: 'BLOCKED', categories: ['PASSWORD'] };
+    expect(await request({ type: 'AUDIT', event }, sender)).toBeUndefined();
+  }
+  expect(infer).toHaveBeenCalledTimes(3);
+  expect(mock.audit.record).not.toHaveBeenCalled();
+});
+
+it('does not trust additional sites in the standard build', () => {
+  startBackground();
+  for (const origin of ['https://grok.com', 'https://chat.qwen.ai', 'https://chat.deepseek.com']) {
+    expect(connect({ ...contentSender, origin, url: origin + '/' }).disconnect).toHaveBeenCalledOnce();
+  }
 });

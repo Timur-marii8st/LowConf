@@ -63,3 +63,26 @@ it('reuses weights but only deduplicates identical token windows within one subm
   expect(send.mock.calls.length).toBe(2 * first);
   expect(fetch).toHaveBeenCalledOnce();
 }, 20_000);
+
+it('stops scheduling parallel windows on a malformed result even with another response pending', async () => {
+  vi.stubGlobal('navigator', { hardwareConcurrency: 4 });
+  let finish!: () => void;
+  let count = 0;
+  let valid = true;
+  send.mockImplementation(({ type, ids, revision }) => {
+    valid &&= type === 'NER_PARALLEL' && revision === 'current';
+    count++;
+    if (count === 1) return new Promise(resolve => {
+      const length = ids.length - 2;
+      finish = () => resolve(Array(length).fill(0));
+    });
+    return null;
+  });
+  const body = Array.from({ length: 720 }, (_, i) => 'Раздел ' + i + '.').join(' ');
+  expect(await screen(body, new AbortController().signal, 'current')).toBe('error');
+  expect(valid).toBe(true);
+  expect(count).toBe(2);
+  finish();
+  await Promise.resolve();
+  expect(count).toBe(2);
+});

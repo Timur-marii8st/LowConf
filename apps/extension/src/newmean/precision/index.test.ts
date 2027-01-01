@@ -177,3 +177,73 @@ it('preserves lookalikes and unrelated nearby hits', () => {
     expect(shouldWarn(text, [model(text, category, value)])).toBe(true);
   }
 });
+
+it('filters only the expected model labels inside complete developer expressions', () => {
+  const cases: [Category, string, string][] = [
+    ['URL_L2', 'at async run (file:///var/app/dist/main.js:28:7)', 'file:///var/app/dist/main.js:28:7)'],
+    ['ID_NUMBER', 'at load (file:///app/src/main.ts:28:7)', 'ts:28:7'],
+    ['PERSON', 'SELECT color, size FROM widgets', 'FROM'],
+    ['USERNAME', 'pnpm add @vitejs/plugin-react vite', '@vitejs/plugin-react'],
+    ['URL', 'npm install @types/react --save-dev', 'types'],
+    ['PERSON', 'Explain JSON Schema', 'JSON Schema'],
+    ['ID_NUMBER', 'Прочитай RFC 3986.', 'RFC 3986'],
+    ['ID_NUMBER', 'Unix timestamp 1712345678?', '1712345678'],
+    ['ID_NUMBER', 'uptime: 1234567 seconds', '1234567'],
+    ['ID_NUMBER', 'Лимит памяти: 16777216 байт.', '16777216'],
+    ['PHONE', 'Convert 10485760 bytes to megabytes.', '10485760'],
+    ['FINANCIAL', 'Calculate 2345678 + 7654321', 'Calculate 2345678'],
+    ['PHONE', 'Вычисли 1234567 - 9876543', '9876543'],
+  ];
+  for (const [category, text, value] of cases) {
+    expect(shouldWarn(text, [model(text, category, value)])).toBe(false);
+    expect(shouldWarn(text, [model(text, 'SECRET', value)])).toBe(true);
+    for (const guarded of ['Логин: ' + text, text + ' (пароль)', 'Passport number: ' + text]) {
+      expect(shouldWarn(guarded, [model(guarded, category, value)])).toBe(true);
+    }
+  }
+});
+
+it('keeps private paths, unknown usernames, lookalikes and nearby findings', () => {
+  const cases: [Category, string, string][] = [
+    ['URL', 'at load (file:///home/demo/src/main.ts:28:7)', 'file:///home/demo/src/main.ts'],
+    ['URL', 'at load (file:///app/src/main.ts:28:7?x=abc)', 'file:///app/src/main.ts'],
+    ['URL', 'at load (file://host/app/src/main.ts:28:7)', 'file://host/app/src/main.ts'],
+    ['USERNAME', 'npm install @demo/private-lib', '@demo'],
+    ['USERNAME', 'npm install @types/react @example', '@example'],
+    ['USERNAME', 'Author @vitejs/plugin-react', '@vitejs'],
+    ['PERSON', 'Name: JSON Schema', 'JSON Schema'],
+    ['ID_NUMBER', 'RFC 123456789', 'RFC 12345'],
+    ['ID_NUMBER', 'Unix timestamp 1712345678-a', '1712345678'],
+    ['ID_NUMBER', 'uptime: 7654321', '7654321'],
+    ['PHONE', 'Calculate 12345678 + 1234567890', '12345678'],
+    ['PHONE', 'Calculate 1111111 + 2222222 and call +1 (202) 555-0184', '+1 (202) 555-0184'],
+  ];
+  for (const [category, text, value] of cases) {
+    expect(shouldWarn(text, [model(text, category, value)])).toBe(true);
+  }
+});
+
+it('validates the entire URL or domain list before suppressing a partial URL hit', () => {
+  const api = 'https://api.example.org/v2/items';
+  const docs = 'https://docs.python.org/3/library/pathlib.html#pathlib';
+  const list = 'example.com, example.net and example.org';
+  for (const category of ['URL', 'URL_L2'] as const) {
+    for (const [link, span] of [
+      [api + '?limit=10&offset=2', api],
+      [docs + '.Path.read_text', docs],
+      [list, list],
+    ] as const) {
+      expect(shouldWarn(link, [model(link, category, span)])).toBe(false);
+      const guarded = link + ' (internal resource)';
+      expect(shouldWarn(guarded, [model(guarded, category, span)])).toBe(true);
+    }
+    for (const suffix of ['?limit=1&token=demo', '?offset=2&value=demo', '?limit=1#private', '?limit=2%26key=demo']) {
+      const link = api + suffix;
+      expect(shouldWarn(link, [model(link, category, api)])).toBe(true);
+    }
+    for (const link of ['example.com, staging.local and example.org', 'example.com, test@example.net and example.org',
+      'https://nodejs.org/api/fs.html#someverylonganchor-with-token', 'https://example.org/#pathlib.Path.read_text']) {
+      expect(shouldWarn(link, [model(link, category)])).toBe(true);
+    }
+  }
+});
