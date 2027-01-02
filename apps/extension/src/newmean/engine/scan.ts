@@ -1,6 +1,6 @@
 import { MAX_TEXT_LENGTH } from '@lovconf/contracts';
 import { scan } from '@lovconf/detection';
-import { detectBusiness } from '../business';
+import { screenBusiness } from '../ensemble';
 import type { Hit, ScanReply } from '../protocol';
 import { bestTags, decodeSpans, makeWindows } from '../vendor/decode.js';
 import { createBuiltinEngine } from '../vendor/engines/builtin.js';
@@ -38,7 +38,7 @@ export async function scanLocal(text: unknown): Promise<ScanReply> {
     const hits: Hit[] = rules.value.map(({ start, end, kind }) => ({
       start, end, category: kind, source: 'rule',
     }));
-    for (const { start, end } of detectBusiness(text)) {
+    for (const { start, end } of screenBusiness(text, 'manual')) {
       if (hits.length >= MAX_HITS) return { ok: false };
       hits.push({ start, end, category: 'BUSINESS', source: 'business' });
     }

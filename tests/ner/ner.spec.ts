@@ -9,7 +9,7 @@ import { checkCanaryPageStores, hasCanaryInDom } from '../e2e/specs/canary-obser
 const bundle = fileURLToPath(new URL('../../apps/extension/.output/ner/chrome-mv3/', import.meta.url));
 const weights = 'newmean/model_q4e.onnx';
 const draft = '😀 Меня зовут Иван Иванов, почта alice@example.com.';
-const markers = ['Иванов', 'alice@example.com', '37,25%'];
+const markers = ['Иванов', 'alice@example.com', '37,25%', 'Яхонт'];
 const containsMarker = (value: string) => markers.some((marker) => value.includes(marker));
 
 async function restrictNetwork(page: Page, prefix: string, holdWorker: boolean) {
@@ -223,4 +223,17 @@ test.describe('bundle missing the local weights', () => {
     expect(await mask.count()).toBe(0);
     expect(await scan.isEnabled()).toBe(true);
   });
+});
+
+test('the offline classifier can mask a second fact beyond a known business rule', async ({ panel }) => {
+  const { field, form, scan, mask, state, page } = panel;
+  const text = 'Конфиденциально: наша маржа по контракту 37,25%.\nНаш совет директоров одобрил продажу подразделения «Яхонт».';
+  await field.fill(text);
+  await scan.click();
+  await expect.poll(state, { timeout: 125_000 }).toBe('found');
+  await expect(form.locator('[data-category="BUSINESS"]')).toBeVisible();
+  expect(await field.inputValue() === text).toBe(true);
+  expect(await hasCanaryInDom(page, 'Яхонт', field)).toBe(false);
+  await mask.click();
+  expect(await field.inputValue() === '[СКРЫТО].\n[СКРЫТО]').toBe(true);
 });

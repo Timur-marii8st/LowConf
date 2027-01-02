@@ -86,3 +86,17 @@ it('stops scheduling parallel windows on a malformed result even with another re
   await Promise.resolve();
   expect(count).toBe(2);
 });
+
+it('stops a send when the commercial classifier fails after a valid token check', async () => {
+  const branch = await import('../ensemble/features');
+  const predict = vi.spyOn(branch, 'score').mockImplementation(() => { throw new Error(); });
+  send.mockImplementation(({ ids }) => Array(ids.length - 2).fill(0));
+  try {
+    const text = 'Наш совет директоров одобрил продажу подразделения «Яхонт».';
+    expect(await screen(text, new AbortController().signal, 'current')).toBe('error');
+    expect(send).toHaveBeenCalled();
+    expect(predict).toHaveBeenCalledOnce();
+  } finally {
+    predict.mockRestore();
+  }
+});

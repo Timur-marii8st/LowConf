@@ -12,7 +12,8 @@ const clean = 'Сколько будет два плюс два?';
 const person = 'Меня зовут Иван Иванов.';
 const blocked = 'password=lovconf-fixture-A12-noncredential';
 const business = 'Конфиденциально: наша маржа по контракту 37,25%.';
-const markers = ['Иванов', 'lovconf-fixture-A12', 'два плюс два', '37,25%'] as const;
+const implicit = 'Наш совет директоров одобрил продажу подразделения «Яхонт».';
+const markers = ['Иванов', 'lovconf-fixture-A12', 'два плюс два', '37,25%', 'Яхонт'] as const;
 const containsMarker = (value: string) => markers.some((marker) => value.includes(marker));
 const scanTimeout = { timeout: 125_000 };
 
@@ -362,4 +363,15 @@ test('many distinct automatic windows still check the final commercial fact', as
   await expect(chat.dialog).toContainText('коммерческие секреты', scanTimeout);
   await chat.expectDispatches(0);
   await chat.dialog.getByRole('button', { name: 'Отмена' }).click();
+});
+
+test('an implicit commercial disclosure missed by rules still requires a decision', async ({ chat }) => {
+  await chat.edit(implicit);
+  await chat.editor.press('Enter');
+  await expect(chat.dialog).toContainText('коммерческие секреты', scanTimeout);
+  await chat.expectDispatches(0);
+  expect(await hasCanaryInDom(chat.editor.page(), 'Яхонт', chat.editor)).toBe(false);
+  await chat.dialog.getByRole('button', { name: 'Отмена' }).click();
+  expect(await chat.unchanged(implicit)).toBe(true);
+  await chat.expectDispatches(0);
 });

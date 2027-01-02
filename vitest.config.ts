@@ -6,6 +6,7 @@ export default defineConfig({
       'packages/**/*.{test,spec}.ts',
       'apps/**/*.{test,spec}.{ts,tsx}',
       'tests/evaluation/**/*.{test,spec}.ts',
+      'tools/business/*.test.ts',
     ],
   },
 });
