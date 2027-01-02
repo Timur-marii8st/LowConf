@@ -10,7 +10,7 @@ const bundle = fileURLToPath(new URL('../../apps/extension/.output/ner/chrome-mv
 const semantic = 'Для «Факела» выбили сорок процентов, остальным не светим.';
 const weights = 'newmean/model_q4e.onnx';
 const draft = '😀 Меня зовут Иван Иванов, почта alice@example.com.';
-const markers = ['Иванов', 'alice@example.com', '37,25%', 'Яхонт', 'Факела'];
+const markers = ['Иванов', 'alice@example.com', '37,25%', 'Яхонт', 'Факела', 'Иволгой'];
 const containsMarker = (value: string) => markers.some((marker) => value.includes(marker));
 
 async function restrictNetwork(page: Page, prefix: string, holdWorker: boolean) {
@@ -248,4 +248,14 @@ test('semantic review masks the full disclosure in the local panel', async ({ pa
   expect(await hasCanaryInDom(page, 'Факела', field)).toBe(false);
   await mask.click();
   expect(await field.inputValue() === '[СКРЫТО]').toBe(true);
+});
+
+test('CatBoost masks the unnormalized phrase without touching the next line', async ({ panel }) => {
+  const { field, form, scan, mask, state } = panel;
+  await field.fill('С «Иволгой» сошлись на полтора ляма за партию.\nСпасибо.');
+  await scan.click();
+  await expect.poll(state, { timeout: 125_000 }).toBe('found');
+  await expect(form.locator('[data-category="BUSINESS"]')).toBeVisible();
+  await mask.click();
+  expect(await field.inputValue() === '[СКРЫТО]\nСпасибо.').toBe(true);
 });

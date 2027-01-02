@@ -14,7 +14,7 @@ const person = 'Меня зовут Иван Иванов.';
 const blocked = 'password=lovconf-fixture-A12-noncredential';
 const business = 'Конфиденциально: наша маржа по контракту 37,25%.';
 const implicit = 'Наш совет директоров одобрил продажу подразделения «Яхонт».';
-const markers = ['Иванов', 'lovconf-fixture-A12', 'два плюс два', '37,25%', 'Яхонт', 'Факела'] as const;
+const markers = ['Иванов', 'lovconf-fixture-A12', 'два плюс два', '37,25%', 'Яхонт', 'Факела', 'Иволгой'] as const;
 const containsMarker = (value: string) => markers.some((marker) => value.includes(marker));
 const scanTimeout = { timeout: 125_000 };
 
@@ -400,3 +400,18 @@ test.describe('missing semantic weights', () => {
     expect(await chat.unchanged(semantic)).toBe(true);
   });
 });
+
+for (const provider of ['chatgpt', 'claude', 'deepseek', 'grok', 'qwen'] as const) {
+  test.describe('local CatBoost / ' + provider, () => {
+    test.use({ provider });
+    test('holds a colloquial contract price until a decision', async ({ chat }) => {
+      const phrase = 'С «Иволгой» сошлись на полтора ляма за партию.';
+      await chat.edit(phrase);
+      await chat.editor.press('Enter');
+      await expect(chat.dialog).toContainText('коммерческие секреты', scanTimeout);
+      await chat.expectDispatches(0);
+      await chat.dialog.getByRole('button', { name: 'Отмена' }).click();
+      expect(await chat.unchanged(phrase)).toBe(true);
+    });
+  });
+}

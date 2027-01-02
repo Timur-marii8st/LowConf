@@ -1,3 +1,4 @@
+import { stackRU } from '../../../../../tests/evaluation/stack-ru';
 import { readFile } from 'node:fs/promises';
 import { expect, test, vi } from 'vitest';
 import { evaluate } from '@lovconf/pipeline';
@@ -8,21 +9,29 @@ import { inferSemantic } from '../semantic/infer';
 import { screen } from './client';
 import { infer } from './infer';
 
-// With "keep" the second model's decision is unchanged. Compare both paths
-// using real NewMean inference, so a PII warning cannot count as a new save.
+// Reproduce the pre-stack router and compare with the production path.
+// Both use the same local NewMean and RuBERT weights.
 let enabled = false;
+vi.mock('../ensemble', async importOriginal => {
+  const api = await importOriginal<typeof import('../ensemble')>();
+  return {
+    ...api,
+    screenWithSemantics: (text: string, mode: 'automatic' | 'manual', predict: (ids: number[]) => Promise<unknown>) =>
+      api.screenWithSemantics(text, mode, predict, enabled ? 'stack' : 'legacy'),
+  };
+});
 vi.mock('wxt/browser', () => ({
   browser: { runtime: {
     sendMessage(request: { type: string; revision: string; ids: unknown }) {
       if (request.revision !== DEFAULT_POLICY.revision) throw new Error();
-      if (request.type === 'SEMANTIC_WINDOW') return enabled ? inferSemantic(request.ids) : 'keep';
+      if (request.type === 'SEMANTIC_WINDOW') return inferSemantic(request.ids);
       if (request.type === 'NER_WINDOW') return infer(request.ids);
       throw new Error();
     },
   } },
 }));
 
-test('distinguish any intervention from commercial warnings on both Russian sets', async () => {
+test('distinguish any intervention from commercial warnings on Russian sets', async () => {
   const origin = 'chrome-extension://' + 'a'.repeat(32);
   vi.stubGlobal('self', { location: { origin } });
   vi.stubGlobal('fetch', async (url: string) => {
@@ -30,7 +39,7 @@ test('distinguish any intervention from commercial warnings on both Russian sets
     return new Response(await readFile(new URL('../../../ner-assets/' + url.slice(origin.length + 1), import.meta.url)));
   });
   try {
-    for (const [set, rows] of [['U05', auditRU], ['U03', semanticRU]] as const) {
+    for (const [set, rows] of [['U05', auditRU], ['U03', semanticRU], ['V03', stackRU]] as const) {
       for (enabled of [false, true]) {
         const stats = { set, enabled, sensitive: 0, ordinary: 0, errors: 0 };
         for (const { text, sensitive } of rows) {
@@ -45,7 +54,7 @@ test('distinguish any intervention from commercial warnings on both Russian sets
         }
         if (process.env.LOVCONF_SHOW_COUNTS === '1') process.stdout.write(JSON.stringify(stats) + '\n');
         expect(stats.errors).toBe(0);
-        if (enabled) {
+        if (enabled && set !== 'V03') {
           expect(stats.sensitive).toBeGreaterThanOrEqual(set === 'U05' ? 31 : 26);
           expect(stats.ordinary).toBeLessThanOrEqual(set === 'U05' ? 3 : 1);
         }
@@ -54,4 +63,4 @@ test('distinguish any intervention from commercial warnings on both Russian sets
   } finally {
     vi.unstubAllGlobals();
   }
-}, 60_000);
+}, 120_000);

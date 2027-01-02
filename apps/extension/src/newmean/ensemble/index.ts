@@ -1,3 +1,5 @@
+import { routedEvidence, type Verdict } from '../stack/input';
+import { combine } from '../stack';
 import { CLS, encode, SEP } from '../semantic/tokenizer';
 import { detectBusiness } from '../business';
 import { MAX_HITS } from '../engine/assets';
@@ -5,7 +7,7 @@ import { describe, score } from './features';
 import { passages, type Span } from './passages';
 import { model, threshold } from './weights';
 
-function assess(fragment: string, semantic: boolean) {
+function assess(fragment: string, semantic: boolean): { detected: boolean; ambiguous: boolean; input?: ReturnType<typeof describe> } {
   const skip = { detected: false, ambiguous: false };
   if (fragment.length < 8) return skip;
   const input = describe(fragment, true);
@@ -27,7 +29,7 @@ function assess(fragment: string, semantic: boolean) {
     (any('topic') && any('agreement', 'named', 'money', 'measurement', 'time', 'ownership')) ||
     (any('ownership', 'agreement', 'named') && any('money', 'measurement', 'quoted'));
   const protectedFact = any('restricted') && any('money', 'agreement', 'counterparty', 'finance', 'strategyDetail');
-  return { detected, ambiguous: detected ? !protectedFact : possible && !ordinary };
+  return { input, detected, ambiguous: detected ? !protectedFact : possible && !ordinary };
 }
 
 export function classify(fragment: string): boolean {
@@ -71,7 +73,7 @@ export function screenBusiness(text: string, mode: Mode): Span[] {
   return step.value;
 }
 
-async function resolve(fragment: string, detected: boolean, predict: Predict, budget: { left: number }) {
+async function resolve(fragment: string, predict: Predict, budget: { left: number }): Promise<Verdict | undefined> {
   const tokens = encode(fragment);
   try {
     if (!tokens.length) throw new Error();
@@ -85,7 +87,7 @@ async function resolve(fragment: string, detected: boolean, predict: Predict, bu
       try {
         budget.left--;
         const decision = await predict(ids);
-        if (decision === 'raise') return true;
+        if (decision === 'raise') return 'raise';
         if (decision === 'keep') lower = false;
         else if (decision !== 'lower') throw new Error();
       } finally {
@@ -93,13 +95,18 @@ async function resolve(fragment: string, detected: boolean, predict: Predict, bu
       }
       if (start + 126 >= tokens.length) break;
     }
-    return detected && !lower;
+    return lower ? 'lower' : 'keep';
   } finally {
     tokens.fill(0);
   }
 }
 
-export async function screenWithSemantics(text: string, mode: Mode, predict: Predict): Promise<Span[]> {
+// The two previous variants are kept for ablation tests. Production callers
+// always use the full cascade. Never accept a variant over extension messages.
+export type Variant = 'legacy' | 'preprocess' | 'stack';
+export async function screenWithSemantics(
+  text: string, mode: Mode, predict: Predict, variant: Variant = 'stack',
+): Promise<Span[]> {
   const pass = businessPass(text, mode);
   // Reserve capacity across the document so a dense header cannot consume
   // all 24 calls. The rules and lexical model always cover the entire input.
@@ -116,14 +123,32 @@ export async function screenWithSemantics(text: string, mode: Mode, predict: Pre
       budget.left += allowance - unlocked;
       unlocked = allowance;
     }
-    const { detected, ambiguous } = assess(fragment, true);
+    const cached = local.get(fragment);
+    if (cached !== undefined) {
+      step = pass.next(cached);
+      continue;
+    }
+    const { detected, ambiguous, input } = assess(fragment, true);
     let result = detected;
-    if (ambiguous && local.has(fragment)) result = local.get(fragment)!;
-    else if (ambiguous && budget.left > 0) {
-      const decision = await resolve(fragment, detected, predict, budget);
-      if (decision !== undefined) {
-        result = decision;
-        local.set(fragment, decision);
+    if (budget.left && (ambiguous || !detected && variant !== 'legacy' &&
+        fragment.length >= 8 && /[а-яё]/iu.test(fragment) &&
+        !/^(?:(?:[а-яё]+\s+)?\d+(?:[.,]\d+)?\s*%[.!]?\s*){1,2}$/iu.test(fragment))) {
+      const extra = variant === 'legacy' ? undefined : routedEvidence(fragment, ambiguous, input);
+      // Avoid loading RuBERT when no possible vote can change the result.
+      if (ambiguous || (extra?.eligible && (extra.supported || extra.corrected))) {
+        const decision = await resolve(fragment, predict, budget);
+        if (decision !== undefined) {
+          if (variant === 'stack' && extra) result = combine(extra, detected, decision, ambiguous);
+          else {
+            const lexical = detected || !!extra?.normalizedPositive();
+            result = decision === 'raise' || (decision === 'keep' && lexical);
+          }
+          local.set(fragment, result);
+        }
+      } else if (local.size < 128) {
+        // Repeated non-candidates are common in pasted tables. Never cache
+        // a skip caused by the budget, which may grow in a later section.
+        local.set(fragment, false);
       }
     }
     step = pass.next(result);

@@ -77,7 +77,9 @@ it('checks the last token window, clears IDs, and scopes duplicate suppression t
 
 it('bounds semantic work on dense inputs and keeps later lexical findings', async () => {
   const body = Array.from({ length: 450 }, (_, i) => implicit + ' ' + i + '\n').join('');
-  const predict = vi.fn(async () => 'keep');
+  // A neutral vote can now become a positive via CatBoost. Force the
+  // negative branch here so an early match cannot end the budget test.
+  const predict = vi.fn(async () => 'lower');
   const hits = await screenWithSemantics(body + tentative, 'manual', predict);
   expect(predict).toHaveBeenCalledTimes(24);
   expect(hits).toContainEqual({ start: body.length, end: body.length + tentative.length });
@@ -109,8 +111,47 @@ it('reconsiders a skipped fragment when more windows become available later', as
   let calls = 0;
   const hits = await screenWithSemantics(first + long, 'manual', async ids => {
     calls++;
-    return ids.length === 128 ? 'raise' : 'keep';
+    return ids.length === 128 ? 'raise' : 'lower';
   });
   expect(calls).toBe(12);
   expect(hits).toEqual([{ start: first.length, end: first.length + long.length }]);
+});
+
+it('uses CatBoost to recover a colloquial price without shifting the original mask', async () => {
+  vi.stubGlobal('self', { location: { origin } });
+  vi.stubGlobal('fetch', async (url: string) => {
+    if (url !== origin + '/rubert/encoder.bin') throw new Error();
+    return new Response(await readFile(new URL('../../../ner-assets/rubert/encoder.bin', import.meta.url)));
+  });
+  const prefix = '😀\n';
+  const phrase = 'С «Иволгой» сошлись на полтора ляма за партию.';
+  const text = prefix + phrase + '\nСпасибо.';
+  for (const variant of ['legacy', 'preprocess'] as const) {
+    expect(await screenWithSemantics(text, 'manual', inferSemantic, variant)).toHaveLength(0);
+  }
+  expect(await screenWithSemantics(text, 'manual', inferSemantic))
+    .toEqual([{ start: prefix.length, end: prefix.length + phrase.length }]);
+  for (const ordinary of ['Опубликованные на сайте тарифы выросли на 12%.',
+    'Согласовали с коллегами поездку на выходные за 20к.']) {
+    expect(await screenWithSemantics(ordinary, 'automatic', inferSemantic)).toHaveLength(0);
+  }
+});
+
+it('reuses non-candidate decisions for repetitive lines within one submission only', async () => {
+  const branch = await import('../stack/input');
+  const start = branch.routedEvidence;
+  let calls = 0;
+  const check = vi.spyOn(branch, 'routedEvidence').mockImplementation((...args) => {
+    calls++;
+    return start(...args);
+  });
+  try {
+    const body = 'Готово сейчас.\n'.repeat(1800);
+    for (let i = 0; i < 2; i++) {
+      expect(await screenWithSemantics(body, 'automatic', async () => { throw new Error(); })).toHaveLength(0);
+    }
+    expect(calls).toBe(2);
+  } finally {
+    check.mockRestore();
+  }
 });
