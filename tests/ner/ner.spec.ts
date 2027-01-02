@@ -7,9 +7,10 @@ import { expect, test as base, type BrowserContext, type Locator, type Page } fr
 import { checkCanaryPageStores, hasCanaryInDom } from '../e2e/specs/canary-observations';
 
 const bundle = fileURLToPath(new URL('../../apps/extension/.output/ner/chrome-mv3/', import.meta.url));
+const semantic = 'Для «Факела» выбили сорок процентов, остальным не светим.';
 const weights = 'newmean/model_q4e.onnx';
 const draft = '😀 Меня зовут Иван Иванов, почта alice@example.com.';
-const markers = ['Иванов', 'alice@example.com', '37,25%', 'Яхонт'];
+const markers = ['Иванов', 'alice@example.com', '37,25%', 'Яхонт', 'Факела'];
 const containsMarker = (value: string) => markers.some((marker) => value.includes(marker));
 
 async function restrictNetwork(page: Page, prefix: string, holdWorker: boolean) {
@@ -236,4 +237,15 @@ test('the offline classifier can mask a second fact beyond a known business rule
   expect(await hasCanaryInDom(page, 'Яхонт', field)).toBe(false);
   await mask.click();
   expect(await field.inputValue() === '[СКРЫТО].\n[СКРЫТО]').toBe(true);
+});
+
+test('semantic review masks the full disclosure in the local panel', async ({ panel }) => {
+  const { field, form, scan, mask, state, page } = panel;
+  await field.fill(semantic);
+  await scan.click();
+  await expect.poll(state, { timeout: 125_000 }).toBe('found');
+  await expect(form.locator('[data-category="BUSINESS"]')).toBeVisible();
+  expect(await hasCanaryInDom(page, 'Факела', field)).toBe(false);
+  await mask.click();
+  expect(await field.inputValue() === '[СКРЫТО]').toBe(true);
 });

@@ -9,7 +9,7 @@ const model = `${origin}/newmean/model_q4e.onnx`;
 const tokenizer = `${origin}/newmean/tokenizer.web.json`;
 
 async function readAsset(url: string) {
-  if (url !== model && url !== tokenizer) throw new Error();
+  if (url !== origin + '/rubert/encoder.bin' && url !== model && url !== tokenizer) throw new Error();
   const file = new URL(`../../../ner-assets/${url.slice(origin.length + 1)}`, import.meta.url);
   return new Response(await readFile(file));
 }

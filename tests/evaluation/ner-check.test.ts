@@ -13,7 +13,7 @@ it('retains detected positive requests and reduces unlabelled alerts on syntheti
   vi.stubGlobal('self', { location: { origin } });
   vi.stubGlobal('fetch', async (url: string) => {
     const name = url.slice(origin.length + 1);
-    if (!['newmean/model_q4e.onnx', 'newmean/tokenizer.web.json'].includes(name)) throw new Error();
+    if (!['rubert/encoder.bin', 'newmean/model_q4e.onnx', 'newmean/tokenizer.web.json'].includes(name)) throw new Error();
     return new Response(await readFile(new URL('../../apps/extension/ner-assets/' + name, import.meta.url)));
   });
   const unlabelled = { before: 0, after: 0, rules: 0, total: 0 };

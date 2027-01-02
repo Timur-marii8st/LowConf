@@ -1,20 +1,44 @@
+import { CLS, encode, SEP } from '../semantic/tokenizer';
 import { detectBusiness } from '../business';
 import { MAX_HITS } from '../engine/assets';
 import { describe, score } from './features';
 import { passages, type Span } from './passages';
 import { model, threshold } from './weights';
 
-export function classify(fragment: string): boolean {
-  if (fragment.length < 8) return false;
+function assess(fragment: string, semantic: boolean) {
+  const skip = { detected: false, ambiguous: false };
+  if (fragment.length < 8) return skip;
   const input = describe(fragment, true);
-  if (!input.candidate) return false;
   if (!(threshold > 0 && threshold < 1)) throw new Error();
-  return score(input, model) >= threshold;
+  const confidence = input.candidate ? score(input, model) : 0;
+  const detected = confidence >= threshold;
+  if (!semantic || confidence >= 0.95 || !/[а-яё]/iu.test(fragment)) return { detected, ambiguous: false };
+
+  const implicit = /никому|между нами|не свет[иья]|не (?:хочу|хотим) свет|наружу не|для своих|инсайд|транш|прайс[ае] такого нет|франчайз|заморо[зж]|снимаемся с торгов|увольнен|переводим отдел|совет проголосовал|протокол о намерениях|не продлева|контрол[ья] за|обходится в|отгружаем|запасов на|чистыми|сэкономим по|не (?:болта|проболта|оглаша)|выторгова|переман|перекуп|откат[а-я]* |выкупа|поглот|распускаем|миллион|млрд|млн/iu.test(fragment);
+  // The cheap lexical prefilter can return before computing public and
+  // hypothetical cues. An independent semantic trigger needs those as well.
+  const flags = implicit && !input.flags.size ? describe(fragment).flags : input.flags;
+  const any = (...names: string[]) => names.some(key => flags.has(key));
+  const ordinary = any('published', 'hypothetical', 'coordination', 'everyday', 'technical', 'inquiry', 'question') ||
+    /анонсировали публично|сообщил[аи]? (?:пресс|сми)|из (?:газет|отч[её]та)|в (?:новостях|газете)|объявлен[ао]? на|опубликов|общеизвест|доступн[а-я]* (?:для )?всех|по данным|по сообщени|в отч[её]те|пресс-релиз/iu.test(fragment);
+  // A commercial term alone is insufficient. Require a detail, decision,
+  // confidentiality signal or a near miss from the lexical classifier.
+  const possible = confidence >= 0.35 || any('restricted') || implicit ||
+    (any('topic') && any('agreement', 'named', 'money', 'measurement', 'time', 'ownership')) ||
+    (any('ownership', 'agreement', 'named') && any('money', 'measurement', 'quoted'));
+  const protectedFact = any('restricted') && any('money', 'agreement', 'counterparty', 'finance', 'strategyDetail');
+  return { detected, ambiguous: detected ? !protectedFact : possible && !ordinary };
 }
 
-// Confirmation is monotone. The automatic path needs one warning. The manual
-// path must keep every rule range and may add uncovered fragments for masking.
-export function screenBusiness(text: string, mode: 'automatic' | 'manual'): Span[] {
+export function classify(fragment: string): boolean {
+  return assess(fragment, false).detected;
+}
+
+type Mode = 'automatic' | 'manual';
+type Predict = (ids: number[]) => Promise<unknown>;
+
+// Both passes share the exact same rule priority and UTF-16 range selection.
+function* businessPass(text: string, mode: Mode): Generator<Span, Span[], boolean> {
   const rules = detectBusiness(text);
   if (rules.length > MAX_HITS || (mode === 'automatic' && rules.length)) return rules;
   const hits = [...rules];
@@ -30,11 +54,79 @@ export function screenBusiness(text: string, mode: 'automatic' | 'manual'): Span
       covered = Math.max(covered, rule.end);
       continue;
     }
-    if (!classify(text.slice(span.start, span.end))) continue;
+    if (!(yield span)) continue;
     const range = span.scope ?? { start: span.start, end: span.end };
     hits.push(range);
     covered = range.end;
     if (mode === 'automatic' || hits.length > MAX_HITS) break;
   }
   return hits;
+}
+
+// Retain the pre-semantic model as an independent evaluation baseline.
+export function screenBusiness(text: string, mode: Mode): Span[] {
+  const pass = businessPass(text, mode);
+  let step = pass.next();
+  while (!step.done) step = pass.next(classify(text.slice(step.value.start, step.value.end)));
+  return step.value;
+}
+
+async function resolve(fragment: string, detected: boolean, predict: Predict, budget: { left: number }) {
+  const tokens = encode(fragment);
+  try {
+    if (!tokens.length) throw new Error();
+    // Never use a partial review to clear a warning. A long fragment is
+    // either eligible in full or retains the previous classifier's result.
+    const windows = 1 + Math.max(0, Math.ceil((tokens.length - 126) / 102));
+    if (windows > budget.left) return undefined;
+    let lower = true;
+    for (let start = 0; start < tokens.length; start += 102) {
+      const ids = [CLS, ...tokens.slice(start, start + 126), SEP];
+      try {
+        budget.left--;
+        const decision = await predict(ids);
+        if (decision === 'raise') return true;
+        if (decision === 'keep') lower = false;
+        else if (decision !== 'lower') throw new Error();
+      } finally {
+        ids.fill(0);
+      }
+      if (start + 126 >= tokens.length) break;
+    }
+    return detected && !lower;
+  } finally {
+    tokens.fill(0);
+  }
+}
+
+export async function screenWithSemantics(text: string, mode: Mode, predict: Predict): Promise<Span[]> {
+  const pass = businessPass(text, mode);
+  // Reserve capacity across the document so a dense header cannot consume
+  // all 24 calls. The rules and lexical model always cover the entire input.
+  const sections = Math.min(4, Math.max(1, Math.ceil(text.length / 8192)));
+  const budget = { left: 0 };
+  let unlocked = 0;
+  const local = new Map<string, boolean>();
+  let step = pass.next();
+  while (!step.done) {
+    const { start, end } = step.value;
+    const fragment = text.slice(start, end);
+    const allowance = (1 + Math.floor(start * sections / text.length)) * 24 / sections;
+    if (allowance > unlocked) {
+      budget.left += allowance - unlocked;
+      unlocked = allowance;
+    }
+    const { detected, ambiguous } = assess(fragment, true);
+    let result = detected;
+    if (ambiguous && local.has(fragment)) result = local.get(fragment)!;
+    else if (ambiguous && budget.left > 0) {
+      const decision = await resolve(fragment, detected, predict, budget);
+      if (decision !== undefined) {
+        result = decision;
+        local.set(fragment, decision);
+      }
+    }
+    step = pass.next(result);
+  }
+  return step.value;
 }

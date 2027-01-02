@@ -203,12 +203,12 @@ describe('trusted MV3 policy and audit broker', () => {
   });
 });
 
-it.each(['NER_WINDOW', 'NER_PARALLEL'])('accepts %s only from a supported top frame at the current revision', async type => {
+it.each(['NER_WINDOW', 'NER_PARALLEL', 'SEMANTIC_WINDOW'])('accepts %s only from a supported top frame at the current revision', async type => {
   mock.get.mockResolvedValue({ [policyKey]: DEFAULT_POLICY });
   let resolve!: (tags: number[]) => void;
   const reply = new Promise<number[]>((done) => { resolve = done; });
   const infer = vi.fn(() => reply);
-  startBackground(infer, { acceptParallelPort: () => false, inferParallel: infer });
+  startBackground(infer, { acceptParallelPort: () => false, inferParallel: infer }, async () => { await infer(); return 'keep'; });
   await request({ type: 'READ_SETTINGS' });
   const input = { type, ids: [0, 5, 2], revision: DEFAULT_POLICY.revision };
   for (const sender of [

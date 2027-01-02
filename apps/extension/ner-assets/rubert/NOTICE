@@ -1,0 +1,6 @@
+RuBERT-tiny2 by cointegrated
+https://huggingface.co/cointegrated/rubert-tiny2/tree/e8ed3b0c8bbf4fb6984c3de043bf7d2f4e5969ae
+License: MIT (upstream model card)
+The extension contains a repacked, quantized encoder with 128 positions
+and a bundled WordPiece vocabulary extracted from this revision.
+The LovConf classification head was trained separately on synthetic examples.

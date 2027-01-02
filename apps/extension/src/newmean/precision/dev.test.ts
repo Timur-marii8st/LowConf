@@ -5,7 +5,7 @@ import { shouldWarn } from './index';
 
 const origin = `chrome-extension://${'a'.repeat(32)}`;
 async function readAsset(url: string) {
-  if (url !== origin + '/newmean/model_q4e.onnx' && url !== origin + '/newmean/tokenizer.web.json') {
+  if (url !== origin + '/rubert/encoder.bin' && url !== origin + '/newmean/model_q4e.onnx' && url !== origin + '/newmean/tokenizer.web.json') {
     throw new Error();
   }
   const file = new URL(`../../../ner-assets/${url.slice(origin.length + 1)}`, import.meta.url);

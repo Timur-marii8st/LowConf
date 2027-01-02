@@ -1,7 +1,7 @@
 import { MAX_TEXT_LENGTH } from '@lovconf/contracts';
 import { browser } from 'wxt/browser';
 import vocabulary from '../../../ner-assets/newmean/tokenizer.web.json?raw';
-import { screenBusiness } from '../ensemble';
+import { screenWithSemantics } from '../ensemble';
 import { isBoundary, labels, MAX_HITS, tags, verifyBytes } from '../engine/assets';
 import { uniqueWindows } from '../engine/windows';
 import { shouldWarn } from '../precision';
@@ -77,7 +77,13 @@ export async function screen(text: string, signal: AbortSignal, revision: string
           !isBoundary(text, start) || !isBoundary(text, end)) return 'error';
       hits.push({ start, end, category, source: 'model' });
     }
-    const business = screenBusiness(text, 'automatic');
+    const business = await screenWithSemantics(text, 'automatic', async ids => {
+      if (signal.aborted) throw new Error();
+      const decision: unknown = await browser.runtime.sendMessage({ type: 'SEMANTIC_WINDOW', ids, revision });
+      if (signal.aborted) throw new Error();
+      return decision;
+    });
+    if (signal.aborted) return 'error';
     if (business.length > MAX_HITS || business.some(({ start, end }) =>
       start >= end || !isBoundary(text, start) || !isBoundary(text, end))) return 'error';
     if (business.length) return 'business';

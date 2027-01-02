@@ -38,7 +38,7 @@ type Predict = (ids: unknown) => Promise<number[]>;
 export function startBackground(infer?: Predict, parallel?: {
   acceptParallelPort(port: Port): boolean;
   inferParallel: Predict;
-}): void {
+}, semantic?: (ids: unknown) => Promise<'raise' | 'keep' | 'lower'>): void {
   const audit = getLocalAuditController();
   const trustedStorage = Promise.resolve()
     .then(() => browser.storage.local.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' }))
@@ -148,10 +148,11 @@ export function startBackground(infer?: Predict, parallel?: {
     if (sender.id !== browser.runtime.id) return;
     if (infer &&
         hasFields(input, 'type', 'ids', 'revision') &&
-        (input.type === 'NER_WINDOW' || input.type === 'NER_PARALLEL')) {
+        (input.type === 'NER_WINDOW' || input.type === 'NER_PARALLEL' || input.type === 'SEMANTIC_WINDOW')) {
       if (!contentProvider(sender, true) || !currentPolicy || suspension || input.revision !== currentPolicy.revision) return;
       const policy = currentPolicy;
-      const predict = input.type === 'NER_PARALLEL' ? parallel?.inferParallel : infer;
+      const predict = input.type === 'SEMANTIC_WINDOW' ? semantic :
+        input.type === 'NER_PARALLEL' ? parallel?.inferParallel : infer;
       if (!predict) return;
       void predict(input.ids).then(
         result => respond(!suspension && currentPolicy === policy ? result : null),

@@ -7,13 +7,14 @@ import { expect, test as base, type BrowserContext, type Page } from '@playwrigh
 import { checkCanaryPageStores, hasCanaryInDom } from '../e2e/specs/canary-observations';
 
 const bundle = fileURLToPath(new URL('../../apps/extension/.output/ner/chrome-mv3/', import.meta.url));
+const semantic = 'Для «Факела» выбили сорок процентов, остальным не светим.';
 const weights = 'newmean/model_q4e.onnx';
 const clean = 'Сколько будет два плюс два?';
 const person = 'Меня зовут Иван Иванов.';
 const blocked = 'password=lovconf-fixture-A12-noncredential';
 const business = 'Конфиденциально: наша маржа по контракту 37,25%.';
 const implicit = 'Наш совет директоров одобрил продажу подразделения «Яхонт».';
-const markers = ['Иванов', 'lovconf-fixture-A12', 'два плюс два', '37,25%', 'Яхонт'] as const;
+const markers = ['Иванов', 'lovconf-fixture-A12', 'два плюс два', '37,25%', 'Яхонт', 'Факела'] as const;
 const containsMarker = (value: string) => markers.some((marker) => value.includes(marker));
 const scanTimeout = { timeout: 125_000 };
 
@@ -111,7 +112,7 @@ async function openChat(page: Page) {
 
 const test = base.extend<{
   provider: keyof typeof providers;
-  missingWeights: boolean;
+  missingWeights: boolean | 'semantic';
   chat: Awaited<ReturnType<typeof openChat>>;
 }>({
   provider: ['chatgpt', { option: true }],
@@ -122,7 +123,7 @@ const test = base.extend<{
     try {
       const extension = missingWeights ? join(directory, 'extension') : bundle;
       if (missingWeights) {
-        await cp(bundle, extension, { recursive: true, filter: (src) => src !== join(bundle, weights) });
+        await cp(bundle, extension, { recursive: true, filter: (src) => src !== join(bundle, missingWeights === 'semantic' ? 'rubert/encoder.bin' : weights) });
       }
       context = await playwright.chromium.launchPersistentContext(join(directory, 'profile'), extensionOptions(extension));
       const background = await extensionWorker(context);
@@ -374,4 +375,28 @@ test('an implicit commercial disclosure missed by rules still requires a decisio
   await chat.dialog.getByRole('button', { name: 'Отмена' }).click();
   expect(await chat.unchanged(implicit)).toBe(true);
   await chat.expectDispatches(0);
+});
+
+test('semantic review adds a warning before dispatch', async ({ chat }) => {
+  await chat.edit(semantic);
+  await chat.editor.press('Enter');
+  await expect(chat.dialog).toContainText('коммерческие секреты', scanTimeout);
+  await chat.expectDispatches(0);
+  await chat.dialog.getByRole('button', { name: 'Отмена' }).click();
+  expect(await chat.unchanged(semantic)).toBe(true);
+});
+
+test.describe('missing semantic weights', () => {
+  test.use({ missingWeights: 'semantic' });
+  test('unambiguous drafts skip the encoder, unresolved review blocks dispatch', async ({ chat }) => {
+    await chat.edit(clean);
+    await chat.editor.press('Enter');
+    await expect(() => chat.expectDispatches(1)).toPass(scanTimeout);
+    await chat.edit(semantic);
+    await chat.editor.press('Enter');
+    await expect(chat.dialog).toContainText('Проверку текста не удалось завершить', scanTimeout);
+    await expect(chat.confirm).toHaveCount(0);
+    await chat.expectDispatches(1);
+    expect(await chat.unchanged(semantic)).toBe(true);
+  });
 });

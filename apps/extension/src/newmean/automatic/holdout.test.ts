@@ -1,3 +1,4 @@
+import { inferSemantic } from '../semantic/infer';
 import { readFile } from 'node:fs/promises';
 import { expect, test, vi } from 'vitest';
 import { screen } from './client';
@@ -11,6 +12,7 @@ import { holdout } from '../../../../../tests/evaluation/holdout';
 vi.mock('wxt/browser', () => ({
   browser: { runtime: {
     sendMessage(request: { type: string; revision: string; ids: unknown }) {
+      if (request.type === 'SEMANTIC_WINDOW' && request.revision === DEFAULT_POLICY.revision) return inferSemantic(request.ids);
       if (request.type !== 'NER_WINDOW' || request.revision !== DEFAULT_POLICY.revision) throw new Error();
       return infer(request.ids);
     },
@@ -25,6 +27,7 @@ test('Q01 measures intervention on frozen bilingual prompts under the default po
   const origin = 'chrome-extension://' + 'a'.repeat(32);
   vi.stubGlobal('self', { location: { origin } });
   vi.stubGlobal('fetch', async (url: string) => {
+    if (url === origin + '/rubert/encoder.bin') return new Response(await readFile(new URL('../../../ner-assets/rubert/encoder.bin', import.meta.url)));
     if (url !== origin + '/newmean/model_q4e.onnx') throw new Error();
     const model = new URL('../../../ner-assets/newmean/model_q4e.onnx', import.meta.url);
     return new Response(await readFile(model));
